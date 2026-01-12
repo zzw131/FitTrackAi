@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>FitTrack AI - 智能饮食规划</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- SheetJS for Excel parsing -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Axios for HTTP requests -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <!-- Aliyun TableStore SDK -->
+    <script src="https://g.alicdn.com/code/lib/tablestore/5.2.1/tablestore.min.js"></script>
+    <style>
+      body { 
+        font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; 
+        background-color: #f5f5f7;
+        color: #1d1d1f; 
+        -webkit-font-smoothing: antialiased;
+      }
+      
+      /* Apple Style Light Gradient Background */
+      .app-background {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        /* Updated to a nice linear gradient as requested */
+        background: linear-gradient(135deg, #EEF2FF 0%, #E0E7FF 40%, #F5F3FF 70%, #FAE8FF 100%);
+        background-size: 200% 200%;
+        animation: gradientMove 15s ease infinite;
+        z-index: -1;
+      }
+      
+      @keyframes gradientMove {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+      }
+
+      /* Animated mesh blobs - Keep for extra flair but soft */
+      .app-background::before {
+        content: '';
+        position: absolute;
+        top: -10%;
+        left: -10%;
+        width: 60vw;
+        height: 60vh;
+        background: rgba(167, 243, 208, 0.2); /* very soft emerald */
+        filter: blur(100px);
+        border-radius: 50%;
+        animation: float 20s infinite alternate;
+      }
+      .app-background::after {
+        content: '';
+        position: absolute;
+        bottom: -10%;
+        right: -10%;
+        width: 70vw;
+        height: 70vh;
+        background: rgba(196, 181, 253, 0.2); /* very soft violet */
+        filter: blur(120px);
+        border-radius: 50%;
+        animation: float 25s infinite alternate-reverse;
+      }
+
+      @keyframes float {
+        0% { transform: translate(0, 0); }
+        100% { transform: translate(30px, 50px); }
+      }
+      
+      /* Glass utility - Light Mode */
+      .glass-panel {
+        background: rgba(255, 255, 255, 0.65);
+        backdrop-filter: blur(25px) saturate(180%);
+        -webkit-backdrop-filter: blur(25px) saturate(180%);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        box-shadow: 0 4px 24px -1px rgba(0, 0, 0, 0.05);
+      }
+
+      .glass-input {
+        background: rgba(255, 255, 255, 0.5);
+        border: 1px solid rgba(0, 0, 0, 0.05);
+        backdrop-filter: blur(10px);
+        color: #1d1d1f;
+        transition: all 0.2s ease;
+      }
+      
+      .glass-input:focus {
+        background: rgba(255, 255, 255, 0.9);
+        border-color: rgba(0, 0, 0, 0.1);
+        box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.1);
+        outline: none;
+      }
+
+      .glass-input::placeholder {
+        color: rgba(60, 60, 67, 0.4);
+      }
+
+      /* Custom selection color */
+      ::selection {
+        background: rgba(0, 122, 255, 0.2);
+        color: #000;
+      }
+
+      /* Scrollbar */
+      ::-webkit-scrollbar { width: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.1); border-radius: 10px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.2); }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.3",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "@google/genai": "https://esm.sh/@google/genai@^1.34.0",
+    "recharts": "https://esm.sh/recharts@^3.6.0",
+    "lucide-react": "https://esm.sh/lucide-react@^0.562.0",
+    "path": "https://esm.sh/path@^0.12.7",
+    "@vitejs/plugin-react": "https://esm.sh/@vitejs/plugin-react@^5.1.2",
+    "vite": "https://esm.sh/vite@^7.3.1"
+  }
+}
+</script>
+</head>
+  <body>
+    <div class="app-background"></div>
+    <div id="root"></div>
+  </body>
+</html>

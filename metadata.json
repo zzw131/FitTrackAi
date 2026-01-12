@@ -1,0 +1,7 @@
+{
+  "name": "FitTrack AI",
+  "description": "A smart fitness diet calculator and tracker powered by Gemini. Calculate your ideal macros and track your daily intake simply by describing your meals.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
