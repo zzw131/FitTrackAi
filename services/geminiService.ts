@@ -25,9 +25,6 @@ const SYSTEM_INSTRUCTION = `
 
 /**
  * 通用 LLM 调用函数 (适配阿里云百炼)
- * @param messages 消息数组
- * @param temperature 随机性
- * @param model 模型名称 (可选，默认文本模型)
  */
 async function callLLM(
   messages: any[], 
@@ -39,9 +36,6 @@ async function callLLM(
     throw new Error("API Key 未配置");
   }
 
-  // 构造请求体
-  // 注意：对于视觉模型 (qwen-vl)，通常不建议过多依赖 system role，或者将其合并到 user prompt 中
-  // 但为了保持一致性，我们尝试保留结构。如果报错，可以考虑调整。
   const requestMessages = [
     { role: "system", content: SYSTEM_INSTRUCTION },
     ...messages
@@ -58,8 +52,6 @@ async function callLLM(
         model: model,
         messages: requestMessages,
         temperature: temperature,
-        // 强制返回 JSON 对象模式 (注意：某些 VL 模型可能对 response_format 支持不同，这里做兼容处理)
-        // 如果是 VL 模型，暂时移除 response_format 以防兼容性问题，靠 prompt 约束
         ...(model === MODEL_NAME ? { response_format: { type: "json_object" } } : {})
       })
     });
@@ -78,26 +70,34 @@ async function callLLM(
   }
 }
 
-// Analyze food text input to get nutritional data
+// Analyze food text input to get nutritional data (支持多食物)
 export const analyzeFoodText = async (text: string): Promise<{
-  name: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
+  items: Array<{
+    name: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  }>
 }> => {
   const prompt = `
-    分析这段食物描述并估算营养价值: "${text}". 
+    分析这段食物描述: "${text}". 
+    用户可能一次输入了多个食物（用逗号或空格分隔），请识别出所有食物并分别估算营养。
     如果未指定数量，请按标准份量估算。
     请将 'name' 字段用中文简短描述 (例如: "2个鸡蛋").
     
-    必须返回以下 JSON 格式结构:
+    必须返回以下 JSON 格式结构 (包含 items 数组):
     {
-      "name": "食物名称",
-      "calories": 0, // 热量 (千卡)
-      "protein": 0, // 蛋白质 (克)
-      "carbs": 0, // 碳水 (克)
-      "fat": 0 // 脂肪 (克)
+      "items": [
+        {
+          "name": "食物A名称",
+          "calories": 100, // 热量 (千卡)
+          "protein": 10, // 蛋白质 (克)
+          "carbs": 20, // 碳水 (克)
+          "fat": 5 // 脂肪 (克)
+        },
+        ...
+      ]
     }
   `;
 
@@ -111,23 +111,23 @@ export const analyzeFoodText = async (text: string): Promise<{
   }
 };
 
-// Analyze food IMAGE (Base64) to get nutritional data
+// Analyze food IMAGE (Base64) to get nutritional data (支持多食物)
 export const analyzeFoodImage = async (base64Image: string, additionalText?: string): Promise<{
-  name: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
+  items: Array<{
+    name: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  }>
 }> => {
-  // 针对视觉模型的 Prompt
   let userInstruction = `
-    请分析这张图片。它可能是一张食物照片，或者是食品包装上的营养成分表。
-    1. 如果是食物照片：请识别食物名称，并估算其热量和三大营养素（按图片中展示的份量）。
-    2. 如果是营养成分表：请提取其中的热量、蛋白质、碳水化合物和脂肪数据（如果表中有“每100g”和“每份”，优先按“每份”或包装总含量估算，如果无法判断则按100g计算并在名称中标注）。
+    请分析这张图片。它可能包含一种或多种食物，或者是一张营养成分表。
+    请识别图片中的所有食物，并分别估算它们的热量和三大营养素。
   `;
 
   if (additionalText && additionalText.trim().length > 0) {
-    userInstruction += `\n用户特别说明: "${additionalText}"。请结合用户的说明对图片进行分析（例如用户指定了份量或具体食材）。`;
+    userInstruction += `\n用户特别说明: "${additionalText}"。请结合说明分析。`;
   }
 
   const promptText = `
@@ -135,11 +135,15 @@ export const analyzeFoodImage = async (base64Image: string, additionalText?: str
     
     请务必返回合法的 JSON 格式，不要使用 Markdown 代码块。格式如下：
     {
-      "name": "简短的中文名称 (如: '红烧牛肉面' 或 '饼干(营养表)')",
-      "calories": 123, // 数字，单位千卡
-      "protein": 12, // 数字，单位克
-      "carbs": 20, // 数字，单位克
-      "fat": 10 // 数字，单位克
+      "items": [
+        {
+          "name": "食物名称",
+          "calories": 123,
+          "protein": 12,
+          "carbs": 20,
+          "fat": 10
+        }
+      ]
     }
   `;
 
@@ -154,7 +158,6 @@ export const analyzeFoodImage = async (base64Image: string, additionalText?: str
   ];
 
   try {
-    // 使用 VL_MODEL_NAME (qwen-vl-plus)
     const jsonString = await callLLM(messages, 0.1, VL_MODEL_NAME);
     const cleanJson = jsonString.replace(/```json\n?|\n?```/g, "").trim();
     return JSON.parse(cleanJson);

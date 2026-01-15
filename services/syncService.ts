@@ -1,3 +1,4 @@
+import { API_BASE_URL } from './apiService';
 
 // ==========================================
 // 数据同步与导出服务 (Sync Service)
@@ -39,11 +40,11 @@ export function generateCSVAndDownload(parsedData: any[]) {
 }
 
 /**
- * 异步函数：同步到阿里云ECS部署的WPS表格同步接口
- * 修改：不再弹出 alert，而是返回结果对象
+ * 异步函数：同步到自定义的扩展接口 (如WPS表格同步等)
+ * 使用 apiService 中配置的 Base URL
  */
 export async function syncToMyWpsTable(parsedData: any[]) {
-  const url = "https://www.mywebzzw.top/api/sync-fitness";
+  const url = `${API_BASE_URL}/sync-fitness`;
 
   try {
     const response = await fetch(url, {
@@ -59,16 +60,16 @@ export async function syncToMyWpsTable(parsedData: any[]) {
     }
 
     const result = await response.json();
-    return result; // Expecting { success: true, msg: ... } or { success: false, msg: ... }
+    return result; 
 
   } catch (err: any) {
-    console.error("WPS表格同步失败：", err);
+    console.error("扩展同步失败：", err);
     return { success: false, msg: `网络错误: ${err.message}` };
   }
 }
 
 /**
- * 总执行函数：一键执行【导出本地CSV】+【同步WPS表格】
+ * 总执行函数：一键执行【导出本地CSV】+【同步到服务器】
  */
 export async function exportAndSync(parsedData: any[]) {
   // 1. Download CSV
