@@ -1,3 +1,4 @@
+
 export enum Gender {
   MALE = '男',
   FEMALE = '女',
@@ -9,25 +10,37 @@ export enum Goal {
   GAIN_MUSCLE = '增肌',
 }
 
-// Removing legacy ActivityLevel enum in favor of detailed stats
-export interface WorkoutDetails {
-  daysPerWeek: number;
-  selectedDays: string[]; // e.g., ['周一', '周三']
-  durationPerSession: number; // minutes
-  types: string[]; // e.g., ['力量训练', '有氧/无氧']
+export interface DayPlan {
+  types: string[]; // e.g. ['力量训练'] or ['休息日']
+  duration: number; // minutes
 }
 
+export interface WeeklySchedule {
+  [key: string]: DayPlan; // '周一': { ... }
+}
+
+// Union type to support legacy simple stats or new detailed schedule
+export type WorkoutDetails = WeeklySchedule | {
+  daysPerWeek: number;
+  selectedDays: string[];
+  durationPerSession: number;
+  types: string[];
+};
+
 export interface UserProfile {
+  username?: string;
+  avatar?: string;
   age: number;
   height: number; // cm
   weight: number; // kg
   gender: Gender;
   goal: Goal;
-  workoutDetails: WorkoutDetails; // Replaces activityLevel
-  targetCalories: number;
-  targetProtein: number; // g
-  targetCarbs: number; // g
-  targetFat: number; // g
+  workoutDetails: WorkoutDetails; 
+  targetCalories: number; // Standard/Average target (fallback)
+  targetProtein: number; 
+  targetCarbs: number; 
+  targetFat: number; 
+  targetFiber?: number;
 }
 
 export interface FoodItem {
@@ -37,6 +50,7 @@ export interface FoodItem {
   protein: number;
   carbs: number;
   fat: number;
+  fiber?: number;
   timestamp: number;
 }
 

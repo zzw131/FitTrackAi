@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>FitTrack AI - 智能饮食规划</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'Noto Sans SC', 'sans-serif'],
+            }
+          }
+        }
+      }
+    </script>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- SheetJS for Excel parsing -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
@@ -13,101 +25,187 @@
     <style>
       body { 
         font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; 
-        background-color: #f5f5f7;
+        background-color: #f8fafc;
         color: #1d1d1f; 
         -webkit-font-smoothing: antialiased;
+        transition: background-color 0.5s ease;
+      }
+
+      html.dark body {
+        background-color: #050505;
+        color: #f5f5f7;
       }
       
-      /* Apple Style Light Gradient Background */
+      /* Dynamic Diffuse Light Background */
       .app-background {
         position: fixed;
         top: 0;
         left: 0;
         width: 100vw;
         height: 100vh;
-        /* Updated to a nice linear gradient as requested */
-        background: linear-gradient(135deg, #EEF2FF 0%, #E0E7FF 40%, #F5F3FF 70%, #FAE8FF 100%);
-        background-size: 200% 200%;
-        animation: gradientMove 15s ease infinite;
         z-index: -1;
-      }
-      
-      @keyframes gradientMove {
-        0% { background-position: 0% 50%; }
-        50% { background-position: 100% 50%; }
-        100% { background-position: 0% 50%; }
+        transition: opacity 0.5s ease;
+        overflow: hidden;
       }
 
-      /* Animated mesh blobs - Keep for extra flair but soft */
-      .app-background::before {
-        content: '';
-        position: absolute;
-        top: -10%;
-        left: -10%;
-        width: 60vw;
-        height: 60vh;
-        background: rgba(167, 243, 208, 0.2); /* very soft emerald */
-        filter: blur(100px);
-        border-radius: 50%;
-        animation: float 20s infinite alternate;
+      /* Light Mode Mesh Gradient */
+      html:not(.dark) .app-background {
+        background-color: #f0f4f8;
+        background-image: 
+          radial-gradient(at 0% 0%, rgba(224, 231, 255, 0.8) 0px, transparent 50%),
+          radial-gradient(at 100% 0%, rgba(236, 254, 255, 0.8) 0px, transparent 50%),
+          radial-gradient(at 100% 100%, rgba(238, 242, 255, 0.8) 0px, transparent 50%),
+          radial-gradient(at 0% 100%, rgba(240, 253, 244, 0.8) 0px, transparent 50%),
+          radial-gradient(at 50% 50%, rgba(250, 250, 255, 0.5) 0px, transparent 50%);
+        opacity: 1;
       }
-      .app-background::after {
+      
+      /* Blobs for Light Mode */
+      html:not(.dark) .app-background::before,
+      html:not(.dark) .app-background::after {
         content: '';
         position: absolute;
+        filter: blur(80px);
+        opacity: 0.6;
+        animation: float 20s infinite ease-in-out;
+      }
+      
+      html:not(.dark) .app-background::before {
+        width: 60vw;
+        height: 60vw;
+        background: radial-gradient(circle, rgba(196, 181, 253, 0.4) 0%, rgba(167, 139, 250, 0) 70%);
+        top: -20%;
+        left: -10%;
+        animation-delay: -5s;
+      }
+      
+      html:not(.dark) .app-background::after {
+        width: 50vw;
+        height: 50vw;
+        background: radial-gradient(circle, rgba(147, 197, 253, 0.4) 0%, rgba(59, 130, 246, 0) 70%);
         bottom: -10%;
         right: -10%;
-        width: 70vw;
-        height: 70vh;
-        background: rgba(196, 181, 253, 0.2); /* very soft violet */
-        filter: blur(120px);
-        border-radius: 50%;
-        animation: float 25s infinite alternate-reverse;
       }
 
-      @keyframes float {
-        0% { transform: translate(0, 0); }
-        100% { transform: translate(30px, 50px); }
+      /* Dark Mode Mesh Gradient */
+      html.dark .app-background {
+        background-color: #000000;
+        background-image: 
+          radial-gradient(at 0% 0%, rgba(17, 24, 39, 1) 0px, transparent 50%),
+          radial-gradient(at 80% 10%, rgba(30, 27, 75, 0.5) 0px, transparent 50%),
+          radial-gradient(at 80% 50%, rgba(49, 46, 129, 0.3) 0px, transparent 50%),
+          radial-gradient(at 0% 100%, rgba(15, 23, 42, 1) 0px, transparent 50%);
+        opacity: 1;
+      }
+
+      /* Blobs for Dark Mode */
+      html.dark .app-background::before,
+      html.dark .app-background::after {
+        content: '';
+        position: absolute;
+        filter: blur(90px);
+        opacity: 0.4;
+        animation: float 25s infinite ease-in-out reverse;
+      }
+
+      html.dark .app-background::before {
+        width: 50vw;
+        height: 50vw;
+        background: radial-gradient(circle, rgba(99, 102, 241, 0.3) 0%, transparent 70%);
+        top: 20%;
+        left: 20%;
+      }
+
+      html.dark .app-background::after {
+        width: 60vw;
+        height: 60vw;
+        background: radial-gradient(circle, rgba(139, 92, 246, 0.2) 0%, transparent 70%);
+        bottom: 10%;
+        right: 10%;
+        animation-delay: -10s;
       }
       
-      /* Glass utility - Light Mode */
-      .glass-panel {
-        background: rgba(255, 255, 255, 0.65);
-        backdrop-filter: blur(25px) saturate(180%);
-        -webkit-backdrop-filter: blur(25px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, 0.8);
-        box-shadow: 0 4px 24px -1px rgba(0, 0, 0, 0.05);
+      @keyframes float {
+        0% { transform: translate(0, 0) rotate(0deg); }
+        33% { transform: translate(30px, -50px) rotate(10deg); }
+        66% { transform: translate(-20px, 20px) rotate(-5deg); }
+        100% { transform: translate(0, 0) rotate(0deg); }
       }
 
+      /* Enhanced Glass utility */
+      .glass-panel {
+        transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+        backdrop-filter: blur(20px) saturate(180%);
+        -webkit-backdrop-filter: blur(20px) saturate(180%);
+      }
+
+      html:not(.dark) .glass-panel {
+        background: rgba(255, 255, 255, 0.7);
+        border: 1px solid rgba(255, 255, 255, 0.6);
+        box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.07);
+      }
+
+      html.dark .glass-panel {
+        background: rgba(20, 20, 20, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+      }
+
+      /* Input Fields - Glassmorphism */
       .glass-input {
-        background: rgba(255, 255, 255, 0.5);
-        border: 1px solid rgba(0, 0, 0, 0.05);
-        backdrop-filter: blur(10px);
+        backdrop-filter: blur(12px);
+        transition: all 0.3s ease;
+      }
+
+      html:not(.dark) .glass-input {
+        background: rgba(255, 255, 255, 0.6);
+        border: 1px solid rgba(209, 213, 219, 0.3);
         color: #1d1d1f;
-        transition: all 0.2s ease;
+        box-shadow: inset 0 1px 2px rgba(0,0,0,0.03);
+      }
+
+      html.dark .glass-input {
+        background: rgba(0, 0, 0, 0.3);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #fff;
+        box-shadow: inset 0 1px 4px rgba(0,0,0,0.3);
       }
       
       .glass-input:focus {
-        background: rgba(255, 255, 255, 0.9);
-        border-color: rgba(0, 0, 0, 0.1);
-        box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.1);
+        box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
         outline: none;
       }
+      
+      html:not(.dark) .glass-input:focus {
+         background: rgba(255, 255, 255, 0.9);
+         border-color: rgba(99, 102, 241, 0.3);
+      }
 
-      .glass-input::placeholder {
-        color: rgba(60, 60, 67, 0.4);
+      html.dark .glass-input:focus {
+         background: rgba(0, 0, 0, 0.5);
+         border-color: rgba(99, 102, 241, 0.4);
       }
 
       /* Custom selection color */
       ::selection {
-        background: rgba(0, 122, 255, 0.2);
-        color: #000;
+        background: rgba(99, 102, 241, 0.3);
+        color: inherit;
       }
 
       /* Scrollbar */
       ::-webkit-scrollbar { width: 6px; }
       ::-webkit-scrollbar-track { background: transparent; }
-      ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.1); border-radius: 10px; }
-      ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.2); }
+      ::-webkit-scrollbar-thumb { border-radius: 10px; }
+      
+      html:not(.dark) ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.1); }
+      html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.2); }
+
+      html.dark ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); }
+      html.dark ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
+      
+      .custom-scrollbar::-webkit-scrollbar {
+        width: 4px;
+      }
     </style>
   <script type="importmap">
 {
@@ -125,9 +223,11 @@
   }
 }
 </script>
+<link rel="stylesheet" href="/index.css">
 </head>
   <body>
     <div class="app-background"></div>
     <div id="root"></div>
-  </body>
+  <script type="module" src="/index.tsx"></script>
+</body>
 </html>
