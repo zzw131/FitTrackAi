@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, FoodItem, Gender, Goal, WeeklySchedule } from '../types';
 import { analyzeFoodText, analyzeFoodImage, getFoodRecommendation } from '../services/geminiService';
-import { addFoodDetail, getFoodDetails, syncDailySummary, getDailySummary, updateUserProfile, clearFoodDetails } from '../services/apiService';
+import { addFoodDetail, getFoodDetails, syncDailySummary, getDailySummary, updateUserProfile, clearFoodDetails, syncTrainingStatus } from '../services/apiService';
 import { generateCSVAndDownload } from '../services/syncService';
 import DataView from './DataView';
 import { Notification, NotificationType } from './Notification';
@@ -213,6 +213,7 @@ const Tracker: React.FC<TrackerProps> = ({
   const [viewMode, setViewMode] = useState<'tracker' | 'data'>('tracker');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [showActivityPanel, setShowActivityPanel] = useState(false);
 
   // --- Dynamic Activity State (Multi-Select Support) ---
   const [selectedActivities, setSelectedActivities] = useState<ActivityType[]>(['Rest']);
@@ -222,6 +223,7 @@ const Tracker: React.FC<TrackerProps> = ({
   const [duration, setDuration] = useState<number>(60);
   const [showDurationPopup, setShowDurationPopup] = useState(false);
   const durationRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   
   // Summary State from Backend
   const [dailySummary, setDailySummary] = useState<any>(null);
@@ -255,8 +257,8 @@ const Tracker: React.FC<TrackerProps> = ({
                 if (summary) {
                     setDailySummary(summary); // Store full summary
 
-                    if (summary.training_status) {
-                        const rawStatus = summary.training_status;
+                    if (summary.trainingStatus) {
+                        const rawStatus = summary.trainingStatus;
                         const newActivities: ActivityType[] = [];
                         
                         // Parse Strength
@@ -287,8 +289,8 @@ const Tracker: React.FC<TrackerProps> = ({
                         setCardioSubtypes([]);
                     }
                     
-                    if (summary.training_duration) {
-                        setDuration(summary.training_duration);
+                    if (summary.trainingDuration) {
+                        setDuration(summary.trainingDuration);
                     } else {
                         setDuration(60);
                     }
@@ -308,7 +310,10 @@ const Tracker: React.FC<TrackerProps> = ({
   // Click Outside Handler for Duration Popup
   useEffect(() => {
     function handleClickOutside(event: any) {
-        if (durationRef.current && !durationRef.current.contains(event.target)) {
+        if (
+            durationRef.current && !durationRef.current.contains(event.target) &&
+            popupRef.current && !popupRef.current.contains(event.target)
+        ) {
             setShowDurationPopup(false);
         }
     }
@@ -484,6 +489,7 @@ const Tracker: React.FC<TrackerProps> = ({
           timestamp: Date.now()
         };
         onAddFood(newItem);
+        // Explicitly pass selectedDate
         await addFoodDetail(newItem, selectedDate);
       }
       
@@ -541,7 +547,7 @@ const Tracker: React.FC<TrackerProps> = ({
               weight: syncWeight,
               trainingStatus: currentStatus,
               trainingDuration: currentDuration,
-              date: selectedDate, // Use selectedDate
+              date: selectedDate, // Explicitly pass selectedDate
               targetCalories: dailyTarget.calories,
               foodLog: foodLog
           };
@@ -557,6 +563,86 @@ const Tracker: React.FC<TrackerProps> = ({
       } finally {
           setIsSyncing(false);
       }
+  };
+
+  const handleOpenActivityPanel = async () => {
+    if (showActivityPanel) return;
+    
+    setIsSyncing(true);
+    try {
+      const summary: any = await getDailySummary(selectedDate);
+      if (summary) {
+        let cloudActivities: ActivityType[] = [];
+        let cloudStrengthSubtypes: string[] = [];
+        let cloudCardioSubtypes: string[] = [];
+        
+        if (summary.trainingStatus) {
+          const rawStatus = summary.trainingStatus;
+          if (rawStatus.includes('力量')) {
+            cloudActivities.push('Strength');
+            const match = rawStatus.match(/力量\((.*?)\)/);
+            if (match && match[1]) cloudStrengthSubtypes = match[1].split(',');
+          }
+          if (rawStatus.includes('有氧')) {
+            cloudActivities.push('Cardio');
+            const match = rawStatus.match(/有氧\((.*?)\)/);
+            if (match && match[1]) cloudCardioSubtypes = match[1].split(',');
+          }
+          if (cloudActivities.length === 0) cloudActivities.push('Rest');
+        } else {
+          cloudActivities = ['Rest'];
+        }
+
+        const cloudDuration = summary.trainingDuration || 60;
+
+        setSelectedActivities(cloudActivities);
+        setStrengthSubtypes(cloudStrengthSubtypes);
+        setCardioSubtypes(cloudCardioSubtypes);
+        setDuration(cloudDuration);
+      }
+    } catch (e) {
+      console.error("Pre-flight check failed:", e);
+    } finally {
+      setIsSyncing(false);
+      setShowActivityPanel(true);
+    }
+  };
+
+  const handleTrainingSync = async () => {
+    setIsSyncing(true);
+    try {
+      let currentStatus = '休息日';
+      if (!selectedActivities.includes('Rest')) {
+        const parts = [];
+        if (selectedActivities.includes('Strength')) {
+          const sub = strengthSubtypes.length > 0 ? `(${strengthSubtypes.join(',')})` : '';
+          parts.push(`力量${sub}`);
+        }
+        if (selectedActivities.includes('Cardio')) {
+          const sub = cardioSubtypes.length > 0 ? `(${cardioSubtypes.join(',')})` : '';
+          parts.push(`有氧${sub}`);
+        }
+        currentStatus = parts.join(' + ');
+      }
+      
+      const currentDuration = selectedActivities.includes('Rest') ? 0 : duration;
+
+      const result = await syncTrainingStatus(selectedDate, currentStatus, currentDuration);
+      if (result) {
+        showToast("打卡状态已保存");
+        setShowActivityPanel(false);
+        // Refresh summary
+        const summary: any = await getDailySummary(selectedDate);
+        if (summary) setDailySummary(summary);
+      } else {
+        showToast("同步失败", "error");
+      }
+    } catch (e) {
+      console.error(e);
+      showToast("同步异常", "error");
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const handleClearAll = async () => {
@@ -771,153 +857,10 @@ const Tracker: React.FC<TrackerProps> = ({
             </div>
         </div>
 
-        {/* --- Middle Row: Activity & Input --- */}
+        {/* --- Middle Row: Input --- */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-10">
-            
-            {/* Left: Activity Status (Expanded to support sub-activities) */}
-            <div className="col-span-1 relative z-20 flex flex-col h-auto min-h-[130px] rounded-3xl shadow-sm hover:shadow-md transition-shadow duration-300">
-                 {/* Gradient Border Layer */}
-                 <div className="absolute inset-0 rounded-3xl bg-gradient-to-br from-blue-200 via-purple-200 to-emerald-200 dark:from-blue-700 dark:via-purple-800 dark:to-emerald-800 pointer-events-none opacity-70"></div>
-                 
-                 {/* Inner Card Content */}
-                 <div className="relative flex-1 bg-gradient-to-br from-white to-slate-50 dark:from-zinc-900 dark:to-zinc-800/90 rounded-[calc(1.5rem-1px)] m-[1px] p-6 flex flex-col justify-center gap-3">
-                 
-                 {/* Header: Title + Status + Duration Badge */}
-                 <div className="flex items-center justify-between w-full">
-                     <div className="flex flex-col gap-1 overflow-hidden">
-                         <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">🏃 今日运动</span>
-                         <h3 className="text-lg font-black text-slate-800 dark:text-white truncate leading-none" title={statusLabel}>
-                             {statusLabel}
-                         </h3>
-                     </div>
-                     
-                     {/* Duration Trigger */}
-                     {!selectedActivities.includes('Rest') && (
-                        <div className="shrink-0 ml-2" ref={durationRef}>
-                             <button 
-                                onClick={() => setShowDurationPopup(!showDurationPopup)}
-                                className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl text-sm font-bold hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
-                             >
-                                <Clock size={16} />
-                                <span>{duration} min</span>
-                             </button>
-                        </div>
-                     )}
-                 </div>
-
-                 {/* Controls Row */}
-                 <div className="flex gap-3 w-full">
-                    <button onClick={() => toggleActivity('Strength')} 
-                        className={`flex-1 py-2 rounded-xl text-sm font-bold border transition-all ${
-                            selectedActivities.includes('Strength') 
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-200 dark:shadow-blue-900/20' 
-                            : 'bg-white dark:bg-zinc-800 border-zinc-100 dark:border-zinc-700 text-slate-500 hover:bg-zinc-50 dark:hover:bg-zinc-700'
-                        }`}>
-                        力量
-                    </button>
-                    <button onClick={() => toggleActivity('Cardio')} 
-                        className={`flex-1 py-2 rounded-xl text-sm font-bold border transition-all ${
-                            selectedActivities.includes('Cardio') 
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-200 dark:shadow-blue-900/20' 
-                            : 'bg-white dark:bg-zinc-800 border-zinc-100 dark:border-zinc-700 text-slate-500 hover:bg-zinc-50 dark:hover:bg-zinc-700'
-                        }`}>
-                        有氧
-                    </button>
-                    <button onClick={() => toggleActivity('Rest')} 
-                        className={`flex-1 py-2 rounded-xl text-sm font-bold border transition-all ${
-                            selectedActivities.includes('Rest') 
-                            ? 'bg-emerald-500 text-white border-emerald-500 shadow-md shadow-emerald-200 dark:shadow-emerald-900/20' 
-                            : 'bg-white dark:bg-zinc-800 border-zinc-100 dark:border-zinc-700 text-slate-500 hover:bg-zinc-50 dark:hover:bg-zinc-700'
-                        }`}>
-                        休息
-                    </button>
-                 </div>
-                 </div>
-                 
-                 {/* Downward Overlay Expansion Panel */}
-                 <div 
-                     className={`absolute top-full left-0 w-full mt-2 bg-gradient-to-br from-white to-gray-50 dark:from-zinc-900 dark:to-zinc-800/80 rounded-3xl shadow-md border border-gray-100 dark:border-zinc-800 transition-all duration-300 origin-top z-50 overflow-hidden ${
-                         showDurationPopup ? 'opacity-100 scale-y-100 pointer-events-auto' : 'opacity-0 scale-y-0 pointer-events-none'
-                     }`}
-                 >
-                     <div className="p-6">
-                         <div className="flex justify-between items-center mb-6">
-                             <span className="text-sm font-bold text-slate-400">运动时长调整</span>
-                             <span className="text-lg font-black text-blue-600">{duration} min</span>
-                         </div>
-                         <input 
-                             type="range" 
-                             min="15" max="180" step="15" 
-                             value={duration} onChange={(e) => setDuration(Number(e.target.value))}
-                             className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded-full appearance-none cursor-pointer accent-blue-600 mb-8"
-                         />
-                         <div className="grid grid-cols-4 gap-4 mb-6">
-                             {[30, 45, 60, 90].map(m => (
-                                 <button 
-                                     key={m} 
-                                     onClick={() => setDuration(m)}
-                                     className={`py-3 rounded-2xl text-sm font-bold border transition-colors ${
-                                         duration === m 
-                                         ? 'bg-blue-600 text-white border-blue-600 shadow-md' 
-                                         : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                     }`}
-                                 >
-                                     {m}
-                                 </button>
-                             ))}
-                         </div>
-
-                         {/* Strength Options */}
-                         {selectedActivities.includes('Strength') && (
-                             <div className="mb-4 pt-6 border-t border-gray-100 dark:border-zinc-800">
-                                 <span className="text-sm font-bold text-slate-400 block mb-4">力量训练部位</span>
-                                 <div className="flex flex-wrap gap-3">
-                                     {STRENGTH_OPTIONS.map(opt => (
-                                         <button
-                                             key={opt}
-                                             onClick={() => toggleSubtype('Strength', opt)}
-                                             className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
-                                                 strengthSubtypes.includes(opt)
-                                                 ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 shadow-sm'
-                                                 : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                             }`}
-                                         >
-                                             {opt}
-                                             {strengthSubtypes.includes(opt) && <Check size={14} />}
-                                         </button>
-                                     ))}
-                                 </div>
-                             </div>
-                         )}
-
-                         {/* Cardio Options */}
-                         {selectedActivities.includes('Cardio') && (
-                             <div className="mb-2 pt-6 border-t border-gray-100 dark:border-zinc-800">
-                                 <span className="text-sm font-bold text-slate-400 block mb-4">有氧训练项目</span>
-                                 <div className="flex flex-wrap gap-3">
-                                     {CARDIO_OPTIONS.map(opt => (
-                                         <button
-                                             key={opt}
-                                             onClick={() => toggleSubtype('Cardio', opt)}
-                                             className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
-                                                 cardioSubtypes.includes(opt)
-                                                 ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                                                 : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                             }`}
-                                         >
-                                             {opt}
-                                             {cardioSubtypes.includes(opt) && <Check size={14} />}
-                                         </button>
-                                     ))}
-                                 </div>
-                             </div>
-                         )}
-                     </div>
-                 </div>
-            </div>
-
-            {/* Right: Input Area (Span 2) - 1:1 Design Match */}
-            <div className="col-span-1 lg:col-span-2 flex items-center">
+            {/* Input Area (Span 3) - 1:1 Design Match */}
+            <div className="col-span-1 lg:col-span-3 flex items-center transition-all duration-300">
                  <div className="w-full bg-white dark:bg-zinc-900 rounded-[2.5rem] p-4 flex items-center gap-6 shadow-sm border border-zinc-100 dark:border-zinc-800 h-[130px]">
                      <div className="pl-8 flex-1 flex items-center gap-6">
                         <Utensils className="text-slate-300" size={32} />
@@ -1002,7 +945,200 @@ const Tracker: React.FC<TrackerProps> = ({
             </div>
         )}
       </div>
-    </div>
+
+      {/* Floating Check-in Button and Activity Panel */}
+      <div className="fixed right-6 top-1/2 -translate-y-1/2 z-50 flex justify-end">
+          {/* Morphing Container */}
+          <div className={`relative z-20 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] shadow-2xl hover:shadow-xl bg-white dark:bg-zinc-900 border-2 ${showActivityPanel ? 'w-[380px] h-[160px] rounded-[32px] translate-y-[17px] border-transparent' : 'w-[110px] h-[56px] rounded-full cursor-pointer hover:scale-105 active:scale-95 translate-y-0 border-slate-900 dark:border-white'}`}
+               onClick={() => !showActivityPanel && handleOpenActivityPanel()}>
+               
+               {/* Inner Clipping Container */}
+               <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
+                   {/* Collapsed Button Content */}
+                   <div className={`absolute inset-0 flex items-center justify-center gap-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 transition-opacity duration-300 ${showActivityPanel ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+                       {isSyncing && !showActivityPanel ? <Loader2 className="animate-spin" size={20} /> : <Check size={20} strokeWidth={2.5} />}
+                       <span className="font-bold text-base">打卡</span>
+                   </div>
+
+                   {/* Expanded Panel Content */}
+                   <div className={`absolute inset-0 flex transition-opacity duration-300 delay-100 ${showActivityPanel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
+                       {/* Left Content */}
+                       <div className="flex-1 p-4 flex flex-col justify-between">
+                           {/* Header: Title */}
+                           <div className="flex items-center justify-between">
+                               <h4 className="text-sm font-black text-slate-900 dark:text-white">今日运动</h4>
+                               <div className="flex items-center gap-2">
+                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-500">
+                                       {selectedActivities.length > 0 ? selectedActivities.map(a => a === 'Strength' ? '力量' : a === 'Cardio' ? '有氧' : '休息').join(' + ') : '未开始'}
+                                   </span>
+                               </div>
+                           </div>
+
+                           {/* Controls Row (Square Rectangles) */}
+                           <div className="flex items-center gap-2" ref={durationRef}>
+                               <button onClick={(e) => {
+                                       e.stopPropagation();
+                                       if (selectedActivities.includes('Strength')) {
+                                           if (!showDurationPopup) setShowDurationPopup(true);
+                                           else {
+                                               toggleActivity('Strength');
+                                               if (selectedActivities.length === 1) setShowDurationPopup(false);
+                                           }
+                                       } else {
+                                           toggleActivity('Strength');
+                                           setShowDurationPopup(true);
+                                       }
+                                   }} 
+                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
+                                       selectedActivities.includes('Strength') 
+                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
+                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
+                                   }`}>
+                                   <Dumbbell size={20} />
+                                   <div className="flex items-center gap-0.5">
+                                       力量
+                                       <ChevronDown size={10} className={`transition-transform ${showDurationPopup && selectedActivities.includes('Strength') ? 'rotate-180' : ''}`} />
+                                   </div>
+                               </button>
+                               <button onClick={(e) => {
+                                       e.stopPropagation();
+                                       if (selectedActivities.includes('Cardio')) {
+                                           if (!showDurationPopup) setShowDurationPopup(true);
+                                           else {
+                                               toggleActivity('Cardio');
+                                               if (selectedActivities.length === 1) setShowDurationPopup(false);
+                                           }
+                                       } else {
+                                           toggleActivity('Cardio');
+                                           setShowDurationPopup(true);
+                                       }
+                                   }} 
+                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
+                                       selectedActivities.includes('Cardio') 
+                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
+                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
+                                   }`}>
+                                   <Activity size={20} />
+                                   <div className="flex items-center gap-0.5">
+                                       有氧
+                                       <ChevronDown size={10} className={`transition-transform ${showDurationPopup && selectedActivities.includes('Cardio') ? 'rotate-180' : ''}`} />
+                                   </div>
+                               </button>
+                               <button onClick={(e) => {
+                                       e.stopPropagation();
+                                       toggleActivity('Rest');
+                                       setShowDurationPopup(false);
+                                   }} 
+                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
+                                       selectedActivities.includes('Rest') 
+                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
+                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
+                                   }`}>
+                                   <Coffee size={20} />
+                                   <span>休息</span>
+                               </button>
+                           </div>
+                       </div>
+
+                       {/* Right Sync Button (Black) */}
+                       <button 
+                           onClick={(e) => {
+                               e.stopPropagation();
+                               handleTrainingSync();
+                           }}
+                           disabled={isSyncing}
+                           className="w-[80px] h-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex flex-col items-center justify-center gap-1.5 shrink-0 transition-colors disabled:opacity-70 hover:bg-slate-800 dark:hover:bg-zinc-100"
+                       >
+                           {isSyncing ? <Loader2 className="animate-spin" size={20}/> : <CloudUpload size={20} />}
+                           <span className="text-sm font-bold">同步</span>
+                       </button>
+                   </div>
+               </div>
+               
+               {/* Downward Overlay Expansion Panel */}
+               <div 
+                   ref={popupRef}
+                   className={`absolute top-full left-0 w-full mt-2 bg-gradient-to-br from-white to-gray-50 dark:from-zinc-900 dark:to-zinc-800/80 rounded-3xl shadow-md border border-gray-100 dark:border-zinc-800 transition-all duration-300 origin-top z-50 overflow-hidden ${
+                       showDurationPopup && showActivityPanel ? 'opacity-100 scale-y-100 pointer-events-auto' : 'opacity-0 scale-y-0 pointer-events-none'
+                   }`}
+               >
+                       <div className="p-6">
+                           <div className="flex justify-between items-center mb-6">
+                               <span className="text-sm font-bold text-slate-400">运动时长调整</span>
+                               <span className="text-lg font-black text-blue-600">{duration} min</span>
+                           </div>
+                           <input 
+                               type="range" 
+                               min="15" max="180" step="15" 
+                               value={duration} onChange={(e) => setDuration(Number(e.target.value))}
+                               className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded-full appearance-none cursor-pointer accent-blue-600 mb-8"
+                           />
+                           <div className="grid grid-cols-4 gap-4 mb-6">
+                               {[30, 45, 60, 90].map(m => (
+                                   <button 
+                                       key={m} 
+                                       onClick={() => setDuration(m)}
+                                       className={`py-3 rounded-2xl text-sm font-bold border transition-colors ${
+                                           duration === m 
+                                           ? 'bg-blue-600 text-white border-blue-600 shadow-md' 
+                                           : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
+                                       }`}
+                                   >
+                                       {m}
+                                   </button>
+                               ))}
+                           </div>
+
+                           {/* Strength Options */}
+                           {selectedActivities.includes('Strength') && (
+                               <div className="mb-4 pt-6 border-t border-gray-100 dark:border-zinc-800">
+                                   <span className="text-sm font-bold text-slate-400 block mb-4">力量训练部位</span>
+                                   <div className="flex flex-wrap gap-3">
+                                       {STRENGTH_OPTIONS.map(opt => (
+                                           <button
+                                               key={opt}
+                                               onClick={() => toggleSubtype('Strength', opt)}
+                                               className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
+                                                   strengthSubtypes.includes(opt)
+                                                   ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 shadow-sm'
+                                                   : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
+                                               }`}
+                                           >
+                                               {opt}
+                                               {strengthSubtypes.includes(opt) && <Check size={14} />}
+                                           </button>
+                                       ))}
+                                   </div>
+                               </div>
+                           )}
+
+                           {/* Cardio Options */}
+                           {selectedActivities.includes('Cardio') && (
+                               <div className="mb-2 pt-6 border-t border-gray-100 dark:border-zinc-800">
+                                   <span className="text-sm font-bold text-slate-400 block mb-4">有氧训练项目</span>
+                                   <div className="flex flex-wrap gap-3">
+                                       {CARDIO_OPTIONS.map(opt => (
+                                           <button
+                                               key={opt}
+                                               onClick={() => toggleSubtype('Cardio', opt)}
+                                               className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
+                                                   cardioSubtypes.includes(opt)
+                                                   ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                                                   : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
+                                               }`}
+                                           >
+                                               {opt}
+                                               {cardioSubtypes.includes(opt) && <Check size={14} />}
+                                           </button>
+                                       ))}
+                                   </div>
+                               </div>
+                           )}
+                       </div>
+                   </div>
+              </div>
+          </div>
+      </div>
   );
 };
 

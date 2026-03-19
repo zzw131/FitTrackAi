@@ -180,9 +180,9 @@ const DataView: React.FC<DataViewProps> = ({ userProfile, onBack }) => {
       />
 
       {modalData && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[9999] flex items-end md:items-center justify-center md:p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
             <div 
-                className="bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-[2rem] shadow-2xl flex flex-col max-h-[80vh] animate-in zoom-in-95 slide-in-from-bottom-4 duration-300 border border-transparent dark:border-zinc-800"
+                className="bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-t-[2rem] md:rounded-[2rem] shadow-2xl flex flex-col max-h-[80vh] animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-95 duration-300 border border-transparent dark:border-zinc-800"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-center justify-between p-8 border-b border-slate-100 dark:border-zinc-800">

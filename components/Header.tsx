@@ -165,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Contact Modal Overlay - Fully Themed */}
       {isContactOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center md:p-4 sm:p-6 animate-in fade-in duration-300">
           {/* Backdrop */}
           <div 
             className="absolute inset-0 bg-white/60 dark:bg-black/80 backdrop-blur-sm transition-colors duration-300"
@@ -173,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({
           ></div>
           
           {/* Modal Card */}
-          <div className="relative w-full max-w-[640px] bg-white dark:bg-[#111111] border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col animate-in zoom-in-95 slide-in-from-bottom-4 duration-300 transition-colors">
+          <div className="relative w-full max-w-[640px] bg-white dark:bg-[#111111] border border-zinc-200 dark:border-zinc-800 rounded-t-3xl md:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-95 duration-300 transition-colors">
              
              {/* Close Button */}
              <button 

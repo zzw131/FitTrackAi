@@ -87,12 +87,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const currentAvatar = avatarPreview || userProfile.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=User";
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center md:p-4 animate-in fade-in duration-300">
       {/* Background Overlay */}
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] transition-all" onClick={onClose}></div>
       
       {/* Main Card Container - Scale Up */}
-      <div className="relative w-full max-w-[480px] bg-[#F5F5F7] dark:bg-[#1C1C1E] rounded-[32px] shadow-2xl border border-white/20 dark:border-white/5 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="relative w-full max-w-[480px] bg-[#F5F5F7] dark:bg-[#1C1C1E] rounded-t-[32px] md:rounded-[32px] shadow-2xl border border-white/20 dark:border-white/5 overflow-hidden flex flex-col max-h-[90vh] animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-95 duration-300">
         
         {/* Close Button */}
         <button onClick={onClose} className="absolute top-5 right-5 p-3 text-slate-400 hover:text-slate-800 dark:text-zinc-500 dark:hover:text-white transition-colors z-50">

@@ -91,8 +91,6 @@ export const uploadAvatarFile = async (file: File) => {
   }
 };
 
-// --- Data Transformation Logic Removed ---
-
 export const loginUser = async (authCode: string) => {
   return request('/login', { method: 'POST', body: JSON.stringify({ auth_code: authCode }) });
 };
@@ -134,34 +132,59 @@ export const saveUserProfile = async (profileData: any) => {
 export const getFoodDetails = async (date?: string): Promise<FoodItem[]> => {
   if (IS_MOCK_MODE) {
     return [
-        { id: 'mock_1', name: '全麦面包 + 煎蛋', calories: 350, protein: 18, carbs: 45, fat: 12, fiber: 6, timestamp: Date.now() - 28800000 },
-        { id: 'mock_2', name: '美式咖啡 (冰)', calories: 15, protein: 0.5, carbs: 3, fat: 0, fiber: 0, timestamp: Date.now() - 25200000 },
-        { id: 'mock_3', name: '香煎鸡胸肉 (200g)', calories: 330, protein: 62, carbs: 0, fat: 7, fiber: 0, timestamp: Date.now() - 14400000 },
-        { id: 'mock_4', name: '西兰花 (水煮)', calories: 50, protein: 4, carbs: 10, fat: 0.5, fiber: 4, timestamp: Date.now() - 14400000 }
+        { id: 'mock_1', name: '全麦面包 + 煎蛋', calories: 350, protein: 18, carbs: 45, fat: 12, fiber: 6, timestamp: Date.now() - 28800000 }
     ];
   }
-  const query = date ? `?date=${date}` : '';
+  // 统一 GET 请求也使用 recordDate 参数名
+  const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/getFoods${query}`);
   return Array.isArray(data) ? data : [];
 };
 
 export const addFoodDetail = async (item: FoodItem, selectedDate?: string) => {
   if (IS_MOCK_MODE) return { id: Date.now().toString() };
+  
+  // 💡 修复 1：彻底废弃 record_date，统一使用标准小驼峰 recordDate
+  const finalDate = selectedDate || new Date().toISOString().split('T')[0];
+  
   return request('/addFood', {
     method: 'POST',
     body: JSON.stringify({
       ...item,
-      record_date: selectedDate || new Date().toISOString().split('T')[0],
-      date: selectedDate || new Date().toISOString().split('T')[0]
+      recordDate: finalDate 
     })
   });
 };
 
 export const syncDailySummary = async (userProfile: any, summary: any, override: any) => {
   if (IS_MOCK_MODE) return { success: true };
-  // Combine data for sync
-  const syncData = { ...userProfile, ...summary, ...override, record_date: summary?.date || new Date().toISOString().split('T')[0] };
+  
+  // 💡 修复 2（致命元凶）：优先读取 Tracker 传来的 override.date，找不到才用今天，并统一赋值给 recordDate
+  const finalDate = override?.date || summary?.date || new Date().toISOString().split('T')[0];
+  
+  const syncData = { 
+      ...userProfile, 
+      ...summary, 
+      ...override, 
+      recordDate: finalDate // 彻底抛弃下划线命名
+  };
+  
   return request('/syncSummary', { method: 'POST', body: JSON.stringify(syncData) });
+};
+
+export const syncTrainingStatus = async (date: string, status: string, duration: number) => {
+  if (IS_MOCK_MODE) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return { success: true };
+  }
+  return request('/updateTraining', {
+    method: 'POST',
+    body: JSON.stringify({
+      recordDate: date,
+      trainingStatus: status,
+      trainingDuration: duration
+    })
+  });
 };
 
 export const getDailySummary = async (date?: string) => {
@@ -176,13 +199,11 @@ export const getDailySummary = async (date?: string) => {
       totalFat: 60,
       totalFiber: 25,
       isCheckedIn: true,
-      foodLog: [
-        { id: 'mock_1', name: '全麦面包 + 煎蛋', calories: 350, protein: 18, carbs: 45, fat: 12, fiber: 6, timestamp: Date.now() - 28800000 },
-        { id: 'mock_3', name: '香煎鸡胸肉 (200g)', calories: 330, protein: 62, carbs: 0, fat: 7, fiber: 0, timestamp: Date.now() - 14400000 }
-      ]
+      foodLog: []
     };
   }
-  const query = date ? `?date=${date}` : '';
+  // 统一 GET 请求也使用 recordDate 参数名
+  const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/daily-summary${query}`);
   return data;
 };
@@ -191,7 +212,7 @@ export const clearFoodDetails = async (date?: string) => {
   if (IS_MOCK_MODE) return [];
   return request('/clearFoodDetails', { 
     method: 'POST', 
-    body: JSON.stringify({ date }) 
+    body: JSON.stringify({ recordDate: date }) // 统一小驼峰
   });
 };
 
@@ -201,85 +222,9 @@ export const deleteFoodDetail = async (id: string) => {
 };
 
 export const getDailyRecords = async (date?: string) => {
-  if (IS_MOCK_MODE) {
-      if (date) {
-          // Return mock data with camelCase structure
-          const mockRecord = {
-              id: 999, date: date, weight: 70.5,
-              trainingStatus: '力量训练', trainingDuration: 45,
-              totalCalories: 755,
-              totalProtein: 48.5,
-              totalCarbs: 72,
-              totalFat: 25,
-              totalFiber: 8.5,
-              calorieDeficit: -200,
-              foodLog: [
-                { id: 'mock-1', name: '1份烤冷面', calories: 420, protein: 12.5, carbs: 58, fat: 15, fiber: 2, timestamp: Date.now() },
-                { id: 'mock-2', name: '美式咖啡 (大杯)', calories: 15, protein: 1, carbs: 2, fat: 0, fiber: 0, timestamp: Date.now() },
-                { id: 'mock-3', name: '香煎鸡胸肉沙拉', calories: 320, protein: 35, carbs: 12, fat: 10, fiber: 6.5, timestamp: Date.now() }
-              ]
-          };
-          return [mockRecord];
-      }
-      // Return multiple mock records for the DataView table
-      const mockRecords = [];
-      const baseDate = new Date('2026-02-26');
-      const statuses = ['力量训练', '有氧训练', '休息日', '力量训练 + 有氧'];
-      const foods = [
-        { name: '燕麦片', calories: 300, protein: 10, carbs: 50, fat: 5, fiber: 8 },
-        { name: '鸡胸肉沙拉', calories: 450, protein: 45, carbs: 20, fat: 15, fiber: 10 },
-        { name: '全麦面包', calories: 200, protein: 8, carbs: 35, fat: 2, fiber: 5 },
-        { name: '三文鱼', calories: 350, protein: 30, carbs: 0, fat: 20, fiber: 0 },
-        { name: '牛肉面', calories: 600, protein: 35, carbs: 80, fat: 15, fiber: 4 },
-        { name: '拿铁咖啡', calories: 150, protein: 8, carbs: 12, fat: 6, fiber: 0 },
-        { name: '蛋白粉', calories: 120, protein: 25, carbs: 3, fat: 1, fiber: 0 },
-        { name: '牛排', calories: 500, protein: 45, carbs: 0, fat: 30, fiber: 0 },
-        { name: '糙米饭', calories: 220, protein: 5, carbs: 45, fat: 2, fiber: 4 }
-      ];
-
-      for (let i = 0; i < 30; i++) {
-        const d = new Date(baseDate);
-        d.setDate(d.getDate() - i);
-        const dateStr = d.toISOString().split('T')[0];
-        
-        const statusIdx = i % 4;
-        const status = statuses[statusIdx];
-        const duration = status === '休息日' ? 0 : 45 + (i % 3) * 15;
-        
-        const food1 = foods[i % foods.length];
-        const food2 = foods[(i + 1) % foods.length];
-        const food3 = foods[(i + 2) % foods.length];
-        
-        const dailyFoods = i % 3 === 0 ? [food1, food2, food3] : [food1, food2];
-        
-        const totalCalories = dailyFoods.reduce((sum, f) => sum + f.calories, 0) + 800; // base calories
-        const totalProtein = dailyFoods.reduce((sum, f) => sum + f.protein, 0) + 40;
-        const totalCarbs = dailyFoods.reduce((sum, f) => sum + f.carbs, 0) + 100;
-        const totalFat = dailyFoods.reduce((sum, f) => sum + f.fat, 0) + 20;
-        const totalFiber = dailyFoods.reduce((sum, f) => sum + f.fiber, 0) + 10;
-        
-        mockRecords.push({
-          id: 1000 + i,
-          date: dateStr,
-          weight: parseFloat((70 + (i % 5) * 0.2).toFixed(1)),
-          trainingStatus: status,
-          trainingDuration: duration,
-          totalCalories,
-          totalProtein,
-          totalCarbs,
-          totalFat,
-          totalFiber,
-          calorieDeficit: (i % 2 === 0) ? -150 : 200,
-          foodLog: dailyFoods.map((f, idx) => ({
-            id: `m${i}-${idx}`,
-            ...f,
-            timestamp: Date.now() - idx * 3600000
-          }))
-        });
-      }
-      return mockRecords;
-  }
-  const query = date ? `?date=${date}` : '';
+  if (IS_MOCK_MODE) return [];
+  
+  const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/getRecords${query}`);
   if (Array.isArray(data)) {
     return data.map((r: any) => ({

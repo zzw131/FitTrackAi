@@ -14,19 +14,6 @@ export default defineConfig(({ mode }) => {
     // 解决 index.css 404 和图表崩溃问题，适配所有子目录部署
     base: './', 
 
-    server: {
-      port: 5173, // ✅ 修改建议：前端用 5173，避免和后端 3000 端口冲突
-      host: '0.0.0.0',
-      // 代理配置 (仅在本地运行 npm run dev 时生效，生产环境由 Nginx 处理)
-      proxy: {
-        '/api': {
-          // ✅ 核心修复 2：指向本地后端，去掉那个假网址
-          target: 'http://127.0.0.1:3000', 
-          changeOrigin: true,
-          secure: false,
-        }
-      }
-    },
     plugins: [react()],
     define: {
       'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
