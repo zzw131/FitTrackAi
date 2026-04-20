@@ -170,7 +170,7 @@ const DataView: React.FC<DataViewProps> = ({ userProfile, onBack }) => {
   };
 
   return (
-    <div className="w-full md:w-[95%] max-w-[1600px] mx-auto min-h-screen md:min-h-0 bg-white md:bg-transparent dark:bg-black/20 p-6 md:p-10 transition-all flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="w-full min-h-screen bg-white dark:bg-zinc-950 p-0 transition-all flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
       
       <Notification 
         message={notify.msg}
@@ -215,7 +215,7 @@ const DataView: React.FC<DataViewProps> = ({ userProfile, onBack }) => {
         </div>
       )}
 
-      <div className="flex items-center gap-6 mb-8">
+      <div className="flex items-center gap-6 mb-8 px-6 pt-6">
         <button 
           onClick={onBack}
           className="p-4 -ml-2 text-slate-400 hover:text-slate-800 dark:text-zinc-500 dark:hover:text-white rounded-full hover:bg-white dark:hover:bg-zinc-800 hover:shadow-sm transition-all bg-white/0"
@@ -228,15 +228,15 @@ const DataView: React.FC<DataViewProps> = ({ userProfile, onBack }) => {
         </div>
       </div>
 
-      <div className="space-y-6 flex-1 flex flex-col">
-        <div className="glass-panel rounded-[2.5rem] overflow-hidden border border-white/60 dark:border-white/5 shadow-sm flex-1 flex flex-col min-h-0 relative">
+      <div className="space-y-6 flex-1 flex flex-col px-0">
+        <div className="bg-white dark:bg-zinc-950 overflow-hidden flex-1 flex flex-col min-h-0 relative">
            {loading && (
              <div className="absolute inset-0 z-50 flex items-center justify-center bg-white/60 dark:bg-black/60 backdrop-blur-sm">
                 <Loader2 className="animate-spin text-blue-600" size={64} />
              </div>
            )}
            
-           <div className="overflow-auto custom-scrollbar flex-1 rounded-[2.5rem]">
+           <div className="overflow-auto custom-scrollbar flex-1">
              <table className="w-full text-left border-collapse min-w-[1400px]">
                <thead className="sticky top-0 z-20">
                  <tr className="border-b border-slate-100 dark:border-zinc-800 bg-slate-50/95 dark:bg-zinc-900/95 backdrop-blur-sm text-sm font-bold text-slate-500 dark:text-zinc-500 uppercase tracking-wider">

@@ -4,16 +4,15 @@ import {
   Image as ImageIcon, X, Dumbbell,
   CloudUpload, Table2, Utensils, Minus, Coffee,
   Camera, Edit, Footprints, ChevronRight, HelpCircle,
-  Clock, ChevronDown, Download, Check, Calendar
+  Clock, ChevronDown, Check, Calendar
 } from 'lucide-react';
 import { UserProfile, FoodItem, Gender, Goal, WeeklySchedule } from '../types';
-import { analyzeFoodText, analyzeFoodImage, getFoodRecommendation } from '../services/geminiService';
+import { analyzeFoodText, analyzeFoodImage } from '../services/geminiService';
 import { addFoodDetail, getFoodDetails, syncDailySummary, getDailySummary, updateUserProfile, clearFoodDetails, syncTrainingStatus } from '../services/apiService';
-import { generateCSVAndDownload } from '../services/syncService';
 import DataView from './DataView';
 import { Notification, NotificationType } from './Notification';
-import { PlanSettingsModal } from './PlanSettingsModal';
 import { UserProfileModal } from './UserProfileModal';
+import { WorkoutCheckIn } from './WorkoutCheckIn';
 
 interface TrackerProps {
   isGuest: boolean;
@@ -21,7 +20,7 @@ interface TrackerProps {
   foodLog: FoodItem[];
   onUpdateProfile: (p: UserProfile) => void; 
   onAddFood: (item: FoodItem) => void;
-  onRemoveFood: (id: string) => void;
+  onRemoveFood: (id: string) => Promise<void>;
   onClearLog: () => void;
   onLogout: () => void;
   selectedDate: string;
@@ -132,7 +131,6 @@ const MacroRingChart = ({
                             strokeWidth={stroke}
                             fill="none"
                             strokeLinecap="round"
-                            className="transition-all duration-1000 ease-out"
                          />
                      );
                  })}
@@ -172,7 +170,7 @@ const VerticalPillBar = ({ icon: Icon, label, current, target, colorClass, iconC
       {/* 2. Bar Track (Wider & Taller) - 移除阴影，保留缓慢放大 */}
       <div className="h-44 w-14 bg-slate-50 dark:bg-zinc-800/80 rounded-[2rem] relative overflow-hidden border border-slate-100 dark:border-zinc-700/30 shadow-inner transition-all duration-700 ease-out group-hover:scale-[1.05] group-hover:bg-white dark:group-hover:bg-zinc-800">
         <div 
-            className={`absolute bottom-0 w-full rounded-[2rem] transition-all duration-1000 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${colorClass} opacity-90 group-hover:opacity-100`}
+            className={`absolute bottom-0 w-full rounded-[2rem] transition-[height] duration-1000 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${colorClass} opacity-90 group-hover:opacity-100`}
             style={{ height: `${percentage}%` }}
         >
              {/* Shine Overlay Effect - 保留光感，更加平滑 */}
@@ -212,8 +210,6 @@ const Tracker: React.FC<TrackerProps> = ({
   // UI States
   const [viewMode, setViewMode] = useState<'tracker' | 'data'>('tracker');
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showPlanModal, setShowPlanModal] = useState(false);
-  const [showActivityPanel, setShowActivityPanel] = useState(false);
 
   // --- Dynamic Activity State (Multi-Select Support) ---
   const [selectedActivities, setSelectedActivities] = useState<ActivityType[]>(['Rest']);
@@ -221,9 +217,6 @@ const Tracker: React.FC<TrackerProps> = ({
   const [cardioSubtypes, setCardioSubtypes] = useState<string[]>([]);
   
   const [duration, setDuration] = useState<number>(60);
-  const [showDurationPopup, setShowDurationPopup] = useState(false);
-  const durationRef = useRef<HTMLDivElement>(null);
-  const popupRef = useRef<HTMLDivElement>(null);
   
   // Summary State from Backend
   const [dailySummary, setDailySummary] = useState<any>(null);
@@ -234,7 +227,9 @@ const Tracker: React.FC<TrackerProps> = ({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const processingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const capsuleRef = useRef<HTMLDivElement>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [svgDim, setSvgDim] = useState({ w: 0, h: 0 });
 
   // Notification
   const [notify, setNotify] = useState<{ msg: string; type: NotificationType; visible: boolean }>({ msg: '', type: 'success', visible: false });
@@ -245,6 +240,25 @@ const Tracker: React.FC<TrackerProps> = ({
       const today = new Date().toISOString().split('T')[0];
       return selectedDate !== today;
   }, [selectedDate]);
+
+  // Capsule Resize Observer for Neon Trace
+  useEffect(() => {
+      if (!capsuleRef.current) return;
+      const updateDim = () => {
+          if (capsuleRef.current) {
+              setSvgDim({
+                  w: capsuleRef.current.offsetWidth,
+                  h: capsuleRef.current.offsetHeight
+              });
+          }
+      };
+      
+      const observer = new ResizeObserver(updateDim);
+      observer.observe(capsuleRef.current);
+      updateDim();
+      
+      return () => observer.disconnect();
+  }, []);
 
   // Init: Load Data & Hydrate Status
   useEffect(() => {
@@ -307,63 +321,46 @@ const Tracker: React.FC<TrackerProps> = ({
     initData();
   }, [isGuest, selectedDate]);
 
-  // Click Outside Handler for Duration Popup
-  useEffect(() => {
-    function handleClickOutside(event: any) {
-        if (
-            durationRef.current && !durationRef.current.contains(event.target) &&
-            popupRef.current && !popupRef.current.contains(event.target)
-        ) {
-            setShowDurationPopup(false);
-        }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+
 
   // --- Real-time Calculation Engine ---
   const dailyTarget = useMemo(() => {
-      let bmr = (10 * userProfile.weight) + (6.25 * userProfile.height) - (5 * userProfile.age);
-      if (userProfile.gender === Gender.MALE) bmr += 5; else bmr -= 161;
-      
+      const { weight, height, age, gender } = userProfile;
+      const bmr = (10 * weight) + (6.25 * height) - (5 * age) + (gender === Gender.MALE ? 5 : -161);
       const baseBurn = bmr * 1.2;
-      let exerciseBurn = 0;
-
-      if (!selectedActivities.includes('Rest')) {
-          const hasStrength = selectedActivities.includes('Strength');
-          const hasCardio = selectedActivities.includes('Cardio');
-          
-          let mets = 0;
-          if (hasStrength && hasCardio) mets = 7.0;
-          else if (hasStrength) mets = 6.0;
-          else if (hasCardio) mets = 8.0;
-
-          if (mets > 0) {
-              exerciseBurn = mets * userProfile.weight * (duration / 60);
-          }
-      }
-
-      const tdee = baseBurn + exerciseBurn;
-      let targetCals = tdee;
-      if (userProfile.goal === Goal.LOSE_WEIGHT) targetCals *= 0.85;      
-      else if (userProfile.goal === Goal.GAIN_MUSCLE) targetCals *= 1.10; 
-      targetCals = Math.max(1200, Math.round(targetCals));
-
-      // Macros
-      const hasMuscleGoal = userProfile.goal === Goal.GAIN_MUSCLE || selectedActivities.includes('Strength');
-      const proteinFactor = hasMuscleGoal ? 2.0 : 1.6;
-      const protein = Math.round(userProfile.weight * proteinFactor);
       
-      const fat = Math.round(userProfile.weight * 0.8); 
-      const carbs = Math.max(0, Math.round((targetCals - protein * 4 - fat * 9) / 4)); 
-      const fiber = Math.round((targetCals / 1000) * 14);
+      let mets = 0;
+      if (selectedActivities.includes('Strength') && selectedActivities.includes('Cardio')) {
+          mets = 7.0;
+      } else if (selectedActivities.includes('Strength')) {
+          mets = 6.0;
+      } else if (selectedActivities.includes('Cardio')) {
+          mets = 8.0;
+      } else if (selectedActivities.includes('Rest')) {
+          mets = 0;
+      }
+      
+      const exerciseBurn = mets * weight * (duration / 60);
+      const tdee = baseBurn + exerciseBurn;
 
-      return { 
-          calories: targetCals, 
-          protein, 
-          carbs, 
-          fat, 
-          fiber, 
+      let targetCals = tdee - 300;
+      const protein = weight * 2.2;
+      const fat = weight * 0.9;
+      let carbs = (targetCals - (protein * 4) - (fat * 9)) / 4;
+
+      if (carbs < 50) {
+          carbs = 50;
+          targetCals = (protein * 4) + (fat * 9) + (carbs * 4);
+      }
+      
+      const fiber = (targetCals / 1000) * 14;
+
+      return {
+          calories: Math.round(targetCals),
+          protein: Math.round(protein),
+          carbs: Math.round(carbs),
+          fat: Math.round(fat),
+          fiber: Math.round(fiber),
           tdee: Math.round(tdee),
           exerciseBurn: Math.round(exerciseBurn)
       };
@@ -566,9 +563,6 @@ const Tracker: React.FC<TrackerProps> = ({
   };
 
   const handleOpenActivityPanel = async () => {
-    if (showActivityPanel) return;
-    
-    setIsSyncing(true);
     try {
       const summary: any = await getDailySummary(selectedDate);
       if (summary) {
@@ -602,14 +596,10 @@ const Tracker: React.FC<TrackerProps> = ({
       }
     } catch (e) {
       console.error("Pre-flight check failed:", e);
-    } finally {
-      setIsSyncing(false);
-      setShowActivityPanel(true);
     }
   };
 
   const handleTrainingSync = async () => {
-    setIsSyncing(true);
     try {
       let currentStatus = '休息日';
       if (!selectedActivities.includes('Rest')) {
@@ -630,18 +620,17 @@ const Tracker: React.FC<TrackerProps> = ({
       const result = await syncTrainingStatus(selectedDate, currentStatus, currentDuration);
       if (result) {
         showToast("打卡状态已保存");
-        setShowActivityPanel(false);
         // Refresh summary
         const summary: any = await getDailySummary(selectedDate);
         if (summary) setDailySummary(summary);
       } else {
         showToast("同步失败", "error");
+        throw new Error("同步失败");
       }
     } catch (e) {
       console.error(e);
       showToast("同步异常", "error");
-    } finally {
-      setIsSyncing(false);
+      throw e;
     }
   };
 
@@ -654,26 +643,24 @@ const Tracker: React.FC<TrackerProps> = ({
       }
   };
 
-  const handleExport = () => {
-      if (foodLog.length === 0) {
-          showToast('暂无记录可导出', 'error');
-          return;
+  const handleRemoveFood = async (id: string) => {
+      if (window.confirm("确定要删除这条记录吗？")) {
+          try {
+              await onRemoveFood(id);
+              showToast("记录已成功删除", "success");
+          } catch (error) {
+              console.error("删除记录失败:", error);
+              showToast("删除失败，请稍后重试", "error");
+          }
       }
-      const dataToExport = foodLog.map(item => ({
-          时间: new Date(item.timestamp).toLocaleTimeString(),
-          食物名称: item.name,
-          热量: item.calories,
-          蛋白质: item.protein,
-          碳水: item.carbs,
-          脂肪: item.fat,
-          膳食纤维: item.fiber || 0
-      }));
-      generateCSVAndDownload(dataToExport);
-      showToast('已下载 CSV 文件', 'success');
   };
 
   if (viewMode === 'data') {
-    return <DataView userProfile={userProfile} onBack={() => setViewMode('tracker')} />;
+    return (
+      <div className="fixed inset-0 z-[100] bg-white dark:bg-zinc-950 overflow-hidden">
+        <DataView userProfile={userProfile} onBack={() => setViewMode('tracker')} />
+      </div>
+    );
   }
 
   // --- Dynamic Status Label ---
@@ -693,8 +680,29 @@ const Tracker: React.FC<TrackerProps> = ({
   
   const statusLabel = getStatusLabel();
 
+  // Generate SVG Path for Neon Trace
+  let neonPathD = "";
+  if (svgDim.w > 0 && svgDim.h > 0) {
+      const inset = 1; // Half of strokeWidth=2
+      const w = svgDim.w;
+      const h = svgDim.h;
+      const r = (h - 2 * inset) / 2;
+      const cx = w / 2;
+      
+      neonPathD = `M ${cx} ${inset} ` +
+              `L ${w - inset - r} ${inset} ` +
+              `A ${r} ${r} 0 0 1 ${w - inset} ${inset + r} ` +
+              `L ${w - inset} ${h - inset - r} ` +
+              `A ${r} ${r} 0 0 1 ${w - inset - r} ${h - inset} ` +
+              `L ${inset + r} ${h - inset} ` +
+              `A ${r} ${r} 0 0 1 ${inset} ${h - inset - r} ` +
+              `L ${inset} ${inset + r} ` +
+              `A ${r} ${r} 0 0 1 ${inset + r} ${inset} ` +
+              `Z`;
+  }
+
   return (
-    <div className="w-full md:w-[61.1%] mx-auto min-h-screen bg-transparent md:p-8 transition-all relative">
+    <div className="w-full md:w-[92%] lg:w-[92%] xl:w-[61.1%] mx-auto min-h-screen bg-transparent md:p-8 relative pb-40">
       <Notification message={notify.msg} type={notify.type} isVisible={notify.visible} onClose={() => setNotify(prev => ({...prev, visible: false}))} />
 
       <UserProfileModal 
@@ -709,28 +717,26 @@ const Tracker: React.FC<TrackerProps> = ({
         isGuest={isGuest} 
         totalRecordDays={totalRecordDays}
       />
-      <PlanSettingsModal isOpen={showPlanModal} onClose={() => setShowPlanModal(false)} userProfile={userProfile} onUpdate={onUpdateProfile} />
 
-      <div className="p-6 pb-32 md:p-0 md:pb-0">
+      <div className="p-3 sm:p-6 pb-32 md:p-0 md:pb-0">
         
         {/* Header - Re-designed */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-10 gap-6">
-          <div className="flex items-center gap-6">
-              <button onClick={() => setShowProfileModal(true)} className="relative group h-16 w-16 rounded-full border-2 border-white shadow-sm p-0.5 hover:border-blue-500 transition-all">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-start mb-4 sm:mb-6 md:mb-10 gap-3 sm:gap-4 md:gap-6">
+          <div className="flex items-start gap-1.5 sm:gap-3 md:gap-4 lg:gap-6">
+              <button onClick={() => setShowProfileModal(true)} className="relative group h-10 w-10 sm:h-12 sm:w-12 md:h-14 md:w-14 lg:h-20 lg:w-20 rounded-full border-2 border-white shadow-sm p-0.5 hover:border-blue-500 transition-all">
                   <img src={userProfile.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=User"} className="w-full h-full rounded-full object-cover bg-zinc-100" />
-                  <div className="absolute bottom-0 right-0 bg-slate-900 text-white p-2 rounded-full"><Edit size={12} /></div>
               </button>
               <div>
-                  <div className="flex items-center gap-3">
-                      <h1 className="text-xl font-bold text-slate-800 dark:text-white tracking-tight">Hello, {userProfile.username || 'Admin'}</h1>
+                  <div className="flex flex-col items-start gap-1.5 sm:gap-2 md:gap-3">
+                      <h1 className="text-sm sm:text-base md:text-lg lg:text-2xl font-bold text-slate-800 dark:text-white tracking-tight whitespace-nowrap pl-[26px] sm:pl-[34px] md:pl-[42px] lg:pl-[56px]">Hello, {userProfile.username || 'Admin'}</h1>
                       
                       {/* Date Picker - Natural Trigger Implementation */}
-                      <div className="relative group flex items-center bg-white/80 dark:bg-zinc-800/80 backdrop-blur-md border border-zinc-200/50 dark:border-zinc-700/50 shadow-sm rounded-full hover:scale-105 transition-all overflow-hidden">
+                      <div className="relative group flex items-center bg-white/80 dark:bg-zinc-800/80 backdrop-blur-md border border-zinc-200/50 dark:border-zinc-700/50 shadow-sm rounded-full hover:scale-105 transition-all overflow-hidden shrink-0">
                           <div className="absolute inset-0 bg-blue-500/20 rounded-full blur-md opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
-                          <div className="relative h-9 px-4 flex items-center gap-2 cursor-pointer">
-                              <Calendar size={14} className="text-slate-500 dark:text-zinc-400 group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors pointer-events-none" />
-                              <span className="text-xs font-bold text-slate-700 dark:text-zinc-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors pointer-events-none">
-                                  {selectedDate}
+                          <div className="relative h-8 sm:h-9 md:h-10 lg:h-12 px-2 sm:px-3 md:px-4 lg:px-6 flex items-center gap-1 sm:gap-1.5 lg:gap-2 cursor-pointer">
+                              <Calendar size={14} className="sm:w-4 sm:h-4 md:w-5 md:h-5 lg:w-6 lg:h-6 text-slate-500 dark:text-zinc-400 group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors pointer-events-none" />
+                              <span className="text-xs sm:text-sm md:text-base lg:text-lg font-bold text-slate-700 dark:text-zinc-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors pointer-events-none">
+                                  {`${selectedDate} (${new Date(selectedDate + 'T00:00:00').toLocaleDateString('zh-CN', { weekday: 'short' })})`}
                               </span>
                               {/* Transparent Input Overlay for Natural Trigger */}
                               <input 
@@ -742,51 +748,39 @@ const Tracker: React.FC<TrackerProps> = ({
                                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:opacity-0"
                               />
                           </div>
-                          {/* Back to Today Button */}
-                          {isHistory && (
-                              <button 
-                                  onClick={(e) => { e.stopPropagation(); onDateChange(new Date().toISOString().split('T')[0]); }}
-                                  className="h-9 px-3 flex items-center text-blue-600 dark:text-blue-400 text-xs font-bold hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors border-l border-zinc-200/50 dark:border-zinc-700/50 z-20 relative"
-                              >
-                                  回到今天
-                              </button>
-                          )}
+                           {/* Back to Today Button */}
+                           {isHistory && (
+                               <button 
+                                   onClick={(e) => { e.stopPropagation(); onDateChange(new Date().toISOString().split('T')[0]); }}
+                                   className="h-8 sm:h-9 md:h-10 lg:h-12 px-2 sm:px-3 md:px-4 lg:px-5 flex items-center text-blue-600 dark:text-blue-400 text-xs sm:text-sm md:text-base lg:text-lg font-bold hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors border-l border-zinc-200/50 dark:border-zinc-700/50 z-20 relative"
+                               >
+                                   今天
+                               </button>
+                           )}
                       </div>
                   </div>
-                  <p className="text-base text-slate-500 font-medium mt-1">
-                      {`正在编辑：${selectedDate}${!isHistory ? ' (今天)' : ''}`}
-                  </p>
               </div>
           </div>
           
-          <div className="flex gap-4">
+          <div className="flex gap-1 sm:gap-2 md:gap-3 lg:gap-4">
                {/* 1. Upload/Sync Button */}
                <button 
                  onClick={handleSyncClick} 
                  disabled={isSyncing} 
                  title={`同步 ${selectedDate} 数据`}
-                 className="w-12 h-12 flex items-center justify-center rounded-full bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 text-slate-400 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white shadow-sm transition-all hover:scale-105 active:scale-95"
+                 className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 lg:w-16 lg:h-16 flex items-center justify-center rounded-full bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 text-slate-400 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white shadow-sm transition-all hover:scale-105 active:scale-95"
                >
-                   {isSyncing ? <Loader2 className="animate-spin" size={20}/> : <CloudUpload size={20} />}
-               </button>
-
-               {/* 2. Download/Export Button */}
-               <button 
-                 onClick={handleExport}
-                 title="导出CSV"
-                 className="w-12 h-12 flex items-center justify-center rounded-full bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 text-slate-400 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white shadow-sm transition-all hover:scale-105 active:scale-95"
-               >
-                   <Download size={20} />
+                   {isSyncing ? <Loader2 className="animate-spin" size={18}/> : <CloudUpload size={18} className="sm:w-5 sm:h-5 md:w-6 md:h-6" />}
                </button>
 
                {/* 4. Data View (Large Pill) */}
                {!isGuest && (
                  <button 
                     onClick={() => setViewMode('data')} 
-                    className="h-12 px-6 flex items-center gap-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-black font-bold shadow-lg shadow-slate-900/20 dark:shadow-white/10 hover:scale-105 active:scale-95 transition-all"
+                    className="h-10 sm:h-12 md:h-14 lg:h-16 px-4 sm:px-6 md:px-8 lg:px-10 flex items-center gap-1 sm:gap-2 md:gap-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-black font-bold shadow-lg shadow-slate-900/20 dark:shadow-white/10 hover:scale-105 active:scale-95 transition-all"
                  >
-                     <Table2 size={20} />
-                     <span>在线总表</span>
+                     <Table2 size={18} className="sm:w-5 sm:h-5 md:w-6 md:h-6" />
+                     <span className="text-xs sm:text-sm md:text-base lg:text-lg">在线总表</span>
                  </button>
                )}
           </div>
@@ -797,17 +791,11 @@ const Tracker: React.FC<TrackerProps> = ({
             
             {/* 1. Calories Card (Top Left) - Increased Height */}
             <div className="col-span-1 bg-white dark:bg-[#111] rounded-[2.5rem] p-8 shadow-sm border border-zinc-100 dark:border-zinc-800 flex flex-col relative h-[500px]">
-                <div className="flex items-center gap-3 mb-2">
+                <div className="flex items-center gap-3 mb-6">
                     <Flame size={24} className="text-orange-500" />
                     <h3 className="text-xl font-bold text-slate-800 dark:text-white">热量摄入</h3>
                 </div>
                 
-                <div className="flex items-center gap-2 mb-6">
-                     <div className="px-4 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm font-bold flex items-center gap-2">
-                        <Coffee size={14}/> 今日计划: {userProfile.goal}
-                     </div>
-                </div>
-
                 <div className="flex-1 flex flex-col items-center justify-center -mt-4">
                     <MacroRingChart 
                         totalCalories={summaryCalories} 
@@ -818,11 +806,11 @@ const Tracker: React.FC<TrackerProps> = ({
                     />
                 </div>
 
-                <div className="flex justify-center mt-6">
-                    <div className="bg-zinc-50 dark:bg-zinc-900 rounded-full px-8 py-3 flex items-center gap-6 text-base font-medium text-slate-500">
-                        <span className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> 目标: <span className="text-slate-800 dark:text-white font-bold">{dailyTarget.calories}</span></span>
-                        <div className="w-px h-4 bg-zinc-300"></div>
-                        <span>剩余: <span className="text-slate-800 dark:text-white font-bold">{remainingCalories}</span></span>
+                <div className="flex justify-center mt-6 overflow-hidden w-full">
+                    <div className="bg-zinc-50 dark:bg-zinc-900 rounded-full px-2 sm:px-4 py-2 flex items-center gap-1.5 sm:gap-3 text-[clamp(0.6rem,2vw,0.85rem)] font-medium text-slate-500 whitespace-nowrap min-w-0 max-w-full">
+                        <span className="flex items-center gap-1 shrink-0"><span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400 shrink-0"></span> 目标: <span className="text-slate-800 dark:text-white font-bold">{dailyTarget.calories}</span></span>
+                        <div className="w-px h-3 bg-zinc-300 shrink-0"></div>
+                        <span className="shrink-0">剩余: <span className="text-slate-800 dark:text-white font-bold">{remainingCalories}</span></span>
                     </div>
                 </div>
             </div>
@@ -834,9 +822,6 @@ const Tracker: React.FC<TrackerProps> = ({
                     <h3 className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
                         <Activity size={24} className="text-blue-500"/> 营养详情
                     </h3>
-                    <button onClick={() => setShowPlanModal(true)} className="px-5 py-2.5 rounded-full bg-white border border-zinc-200 hover:bg-zinc-50 dark:bg-zinc-800 dark:border-zinc-700 dark:hover:bg-zinc-700 text-sm font-bold text-slate-600 dark:text-zinc-300 flex items-center gap-2 transition-colors shadow-sm">
-                        🤔 吃什么补齐?
-                    </button>
                 </div>
                 
                 {/* 营养柱状图 - 还原设计图 - 增加间距使各营养成分保持距离 */}
@@ -857,44 +842,75 @@ const Tracker: React.FC<TrackerProps> = ({
             </div>
         </div>
 
-        {/* --- Middle Row: Input --- */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-10">
-            {/* Input Area (Span 3) - 1:1 Design Match */}
-            <div className="col-span-1 lg:col-span-3 flex items-center transition-all duration-300">
-                 <div className="w-full bg-white dark:bg-zinc-900 rounded-[2.5rem] p-4 flex items-center gap-6 shadow-sm border border-zinc-100 dark:border-zinc-800 h-[130px]">
-                     <div className="pl-8 flex-1 flex items-center gap-6">
-                        <Utensils className="text-slate-300" size={32} />
-                        <input 
-                           className="w-full bg-transparent h-16 outline-none text-2xl text-slate-800 dark:text-white placeholder-slate-300 font-medium" 
-                           placeholder={selectedImage ? "图片已就绪，添加描述..." : `吃了什么？ (${selectedDate})`}
-                           value={inputText}
-                           onChange={e => setInputText(e.target.value)}
-                           onKeyDown={e => e.key === 'Enter' && handleAnalyzeAndAdd()}
+        {/* --- Floating Input Capsule --- */}
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 w-full md:w-[92%] lg:w-[92%] xl:w-[61.1%] px-4 md:px-0 z-50 transition-all duration-500 animate-in fade-in slide-in-from-bottom-10">
+             <style>{`
+                 @keyframes neon-trace {
+                     0% { stroke-dashoffset: 100; }
+                     100% { stroke-dashoffset: 0; }
+                 }
+             `}</style>
+             <div ref={capsuleRef} className="relative w-full bg-white/90 dark:bg-zinc-900/90 backdrop-blur-2xl rounded-full p-2 md:p-3 flex items-center gap-2 md:gap-4 shadow-[0_20px_50px_rgba(59,130,246,0.15)] h-[80px] md:h-[100px]">
+                 {/* Neon Trace SVG */}
+                 {svgDim.w > 0 && (
+                     <svg className="absolute inset-0 w-full h-full pointer-events-none rounded-full" style={{ zIndex: 10 }}>
+                         <defs>
+                             <linearGradient id="neonGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                 <stop offset="0%" stopColor="#3b82f6" /> {/* blue-500 */}
+                                 <stop offset="50%" stopColor="#8b5cf6" /> {/* violet-500 */}
+                                 <stop offset="100%" stopColor="#3b82f6" />
+                             </linearGradient>
+                         </defs>
+                         {/* Static subtle border */}
+                         <path d={neonPathD} fill="none" className="stroke-zinc-200 dark:stroke-zinc-700" strokeWidth="1" />
+                         {/* Animated neon trace */}
+                         <path
+                             d={neonPathD}
+                             fill="none"
+                             stroke="url(#neonGradient)"
+                             strokeWidth="2"
+                             strokeLinecap="round"
+                             pathLength="100"
+                             style={{
+                                 strokeDasharray: '30 70',
+                                 animation: 'neon-trace 3s linear infinite'
+                             }}
                          />
-                     </div>
-                     
-                     <div className="flex items-center gap-4 pr-4">
-                         <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={(e) => {
-                             const file = e.target.files?.[0];
-                             if(file) {
-                                 const reader = new FileReader();
-                                 reader.onloadend = () => setSelectedImage(reader.result as string);
-                                 reader.readAsDataURL(file);
-                             }
-                         }} />
-                         <button onClick={() => fileInputRef.current?.click()} className={`p-4 transition-colors ${selectedImage ? 'text-blue-500' : 'text-slate-300 hover:text-slate-500'}`}>
-                             <Camera size={32} strokeWidth={1.5} />
-                         </button>
-                         <button 
-                            onClick={handleAnalyzeAndAdd} 
-                            disabled={isAnalyzing} 
-                            className="w-20 h-20 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-[1.2rem] flex items-center justify-center text-white shadow-lg shadow-blue-500/30 hover:shadow-blue-500/50 hover:scale-105 active:scale-95 disabled:opacity-70 disabled:hover:scale-100 transition-all duration-300"
-                         >
-                             {isAnalyzing ? <Loader2 className="animate-spin" size={32}/> : <Plus size={36} />}
-                         </button>
-                     </div>
+                     </svg>
+                 )}
+
+                 <div className="flex-1 flex items-center gap-2 md:gap-4 bg-zinc-50/80 dark:bg-zinc-800/80 rounded-full px-4 md:px-8 h-full ml-1 relative z-20">
+                    <Utensils className="text-slate-400 hidden sm:block" size={24} />
+                    <input 
+                       className="w-full bg-transparent h-full outline-none text-lg md:text-xl text-slate-800 dark:text-white placeholder-slate-400 font-medium" 
+                       placeholder={selectedImage ? "图片已就绪，添加描述..." : `吃了什么？ (${selectedDate})`}
+                       value={inputText}
+                       onChange={e => setInputText(e.target.value)}
+                       onKeyDown={e => e.key === 'Enter' && handleAnalyzeAndAdd()}
+                     />
                  </div>
-            </div>
+                 
+                 <div className="flex items-center gap-1 md:gap-4 pr-1 md:pr-3 relative z-20">
+                     <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={(e) => {
+                         const file = e.target.files?.[0];
+                         if(file) {
+                             const reader = new FileReader();
+                             reader.onloadend = () => setSelectedImage(reader.result as string);
+                             reader.readAsDataURL(file);
+                         }
+                     }} />
+                     <button onClick={() => fileInputRef.current?.click()} className={`p-2 md:p-4 transition-colors ${selectedImage ? 'text-blue-500' : 'text-slate-400 hover:text-slate-600'}`}>
+                         <Camera size={28} strokeWidth={1.5} />
+                     </button>
+                     <button 
+                        onClick={handleAnalyzeAndAdd} 
+                        disabled={isAnalyzing} 
+                        className="w-12 h-12 md:w-16 md:h-16 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white shadow-lg shadow-blue-500/30 hover:shadow-blue-500/50 hover:scale-105 active:scale-95 disabled:opacity-70 disabled:hover:scale-100 transition-all duration-300"
+                     >
+                         {isAnalyzing ? <Loader2 className="animate-spin" size={24}/> : <Plus size={32} />}
+                     </button>
+                 </div>
+             </div>
         </div>
 
         {/* --- Daily Record Title --- */}
@@ -934,7 +950,7 @@ const Tracker: React.FC<TrackerProps> = ({
                               </div>
                           </div>
 
-                          <button onClick={() => onRemoveFood(item.id)} className="self-center p-2 text-zinc-200 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100">
+                          <button onClick={() => handleRemoveFood(item.id)} className="self-center p-2 text-zinc-200 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100">
                                   <Trash2 size={18} />
                           </button>
                       </div>
@@ -947,198 +963,18 @@ const Tracker: React.FC<TrackerProps> = ({
       </div>
 
       {/* Floating Check-in Button and Activity Panel */}
-      <div className="fixed right-6 top-1/2 -translate-y-1/2 z-50 flex justify-end">
-          {/* Morphing Container */}
-          <div className={`relative z-20 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] shadow-2xl hover:shadow-xl bg-white dark:bg-zinc-900 border-2 ${showActivityPanel ? 'w-[380px] h-[160px] rounded-[32px] translate-y-[17px] border-transparent' : 'w-[110px] h-[56px] rounded-full cursor-pointer hover:scale-105 active:scale-95 translate-y-0 border-slate-900 dark:border-white'}`}
-               onClick={() => !showActivityPanel && handleOpenActivityPanel()}>
-               
-               {/* Inner Clipping Container */}
-               <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
-                   {/* Collapsed Button Content */}
-                   <div className={`absolute inset-0 flex items-center justify-center gap-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 transition-opacity duration-300 ${showActivityPanel ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
-                       {isSyncing && !showActivityPanel ? <Loader2 className="animate-spin" size={20} /> : <Check size={20} strokeWidth={2.5} />}
-                       <span className="font-bold text-base">打卡</span>
-                   </div>
-
-                   {/* Expanded Panel Content */}
-                   <div className={`absolute inset-0 flex transition-opacity duration-300 delay-100 ${showActivityPanel ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
-                       {/* Left Content */}
-                       <div className="flex-1 p-4 flex flex-col justify-between">
-                           {/* Header: Title */}
-                           <div className="flex items-center justify-between">
-                               <h4 className="text-sm font-black text-slate-900 dark:text-white">今日运动</h4>
-                               <div className="flex items-center gap-2">
-                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-500">
-                                       {selectedActivities.length > 0 ? selectedActivities.map(a => a === 'Strength' ? '力量' : a === 'Cardio' ? '有氧' : '休息').join(' + ') : '未开始'}
-                                   </span>
-                               </div>
-                           </div>
-
-                           {/* Controls Row (Square Rectangles) */}
-                           <div className="flex items-center gap-2" ref={durationRef}>
-                               <button onClick={(e) => {
-                                       e.stopPropagation();
-                                       if (selectedActivities.includes('Strength')) {
-                                           if (!showDurationPopup) setShowDurationPopup(true);
-                                           else {
-                                               toggleActivity('Strength');
-                                               if (selectedActivities.length === 1) setShowDurationPopup(false);
-                                           }
-                                       } else {
-                                           toggleActivity('Strength');
-                                           setShowDurationPopup(true);
-                                       }
-                                   }} 
-                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
-                                       selectedActivities.includes('Strength') 
-                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
-                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
-                                   }`}>
-                                   <Dumbbell size={20} />
-                                   <div className="flex items-center gap-0.5">
-                                       力量
-                                       <ChevronDown size={10} className={`transition-transform ${showDurationPopup && selectedActivities.includes('Strength') ? 'rotate-180' : ''}`} />
-                                   </div>
-                               </button>
-                               <button onClick={(e) => {
-                                       e.stopPropagation();
-                                       if (selectedActivities.includes('Cardio')) {
-                                           if (!showDurationPopup) setShowDurationPopup(true);
-                                           else {
-                                               toggleActivity('Cardio');
-                                               if (selectedActivities.length === 1) setShowDurationPopup(false);
-                                           }
-                                       } else {
-                                           toggleActivity('Cardio');
-                                           setShowDurationPopup(true);
-                                       }
-                                   }} 
-                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
-                                       selectedActivities.includes('Cardio') 
-                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
-                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
-                                   }`}>
-                                   <Activity size={20} />
-                                   <div className="flex items-center gap-0.5">
-                                       有氧
-                                       <ChevronDown size={10} className={`transition-transform ${showDurationPopup && selectedActivities.includes('Cardio') ? 'rotate-180' : ''}`} />
-                                   </div>
-                               </button>
-                               <button onClick={(e) => {
-                                       e.stopPropagation();
-                                       toggleActivity('Rest');
-                                       setShowDurationPopup(false);
-                                   }} 
-                                   className={`flex-1 aspect-square flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold transition-all rounded-xl border-2 ${
-                                       selectedActivities.includes('Rest') 
-                                       ? 'bg-blue-600 border-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.4)]' 
-                                       : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-500 hover:border-blue-400 hover:text-blue-500'
-                                   }`}>
-                                   <Coffee size={20} />
-                                   <span>休息</span>
-                               </button>
-                           </div>
-                       </div>
-
-                       {/* Right Sync Button (Black) */}
-                       <button 
-                           onClick={(e) => {
-                               e.stopPropagation();
-                               handleTrainingSync();
-                           }}
-                           disabled={isSyncing}
-                           className="w-[80px] h-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex flex-col items-center justify-center gap-1.5 shrink-0 transition-colors disabled:opacity-70 hover:bg-slate-800 dark:hover:bg-zinc-100"
-                       >
-                           {isSyncing ? <Loader2 className="animate-spin" size={20}/> : <CloudUpload size={20} />}
-                           <span className="text-sm font-bold">同步</span>
-                       </button>
-                   </div>
-               </div>
-               
-               {/* Downward Overlay Expansion Panel */}
-               <div 
-                   ref={popupRef}
-                   className={`absolute top-full left-0 w-full mt-2 bg-gradient-to-br from-white to-gray-50 dark:from-zinc-900 dark:to-zinc-800/80 rounded-3xl shadow-md border border-gray-100 dark:border-zinc-800 transition-all duration-300 origin-top z-50 overflow-hidden ${
-                       showDurationPopup && showActivityPanel ? 'opacity-100 scale-y-100 pointer-events-auto' : 'opacity-0 scale-y-0 pointer-events-none'
-                   }`}
-               >
-                       <div className="p-6">
-                           <div className="flex justify-between items-center mb-6">
-                               <span className="text-sm font-bold text-slate-400">运动时长调整</span>
-                               <span className="text-lg font-black text-blue-600">{duration} min</span>
-                           </div>
-                           <input 
-                               type="range" 
-                               min="15" max="180" step="15" 
-                               value={duration} onChange={(e) => setDuration(Number(e.target.value))}
-                               className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded-full appearance-none cursor-pointer accent-blue-600 mb-8"
-                           />
-                           <div className="grid grid-cols-4 gap-4 mb-6">
-                               {[30, 45, 60, 90].map(m => (
-                                   <button 
-                                       key={m} 
-                                       onClick={() => setDuration(m)}
-                                       className={`py-3 rounded-2xl text-sm font-bold border transition-colors ${
-                                           duration === m 
-                                           ? 'bg-blue-600 text-white border-blue-600 shadow-md' 
-                                           : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                       }`}
-                                   >
-                                       {m}
-                                   </button>
-                               ))}
-                           </div>
-
-                           {/* Strength Options */}
-                           {selectedActivities.includes('Strength') && (
-                               <div className="mb-4 pt-6 border-t border-gray-100 dark:border-zinc-800">
-                                   <span className="text-sm font-bold text-slate-400 block mb-4">力量训练部位</span>
-                                   <div className="flex flex-wrap gap-3">
-                                       {STRENGTH_OPTIONS.map(opt => (
-                                           <button
-                                               key={opt}
-                                               onClick={() => toggleSubtype('Strength', opt)}
-                                               className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
-                                                   strengthSubtypes.includes(opt)
-                                                   ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 shadow-sm'
-                                                   : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                               }`}
-                                           >
-                                               {opt}
-                                               {strengthSubtypes.includes(opt) && <Check size={14} />}
-                                           </button>
-                                       ))}
-                                   </div>
-                               </div>
-                           )}
-
-                           {/* Cardio Options */}
-                           {selectedActivities.includes('Cardio') && (
-                               <div className="mb-2 pt-6 border-t border-gray-100 dark:border-zinc-800">
-                                   <span className="text-sm font-bold text-slate-400 block mb-4">有氧训练项目</span>
-                                   <div className="flex flex-wrap gap-3">
-                                       {CARDIO_OPTIONS.map(opt => (
-                                           <button
-                                               key={opt}
-                                               onClick={() => toggleSubtype('Cardio', opt)}
-                                               className={`px-4 py-2 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 ${
-                                                   cardioSubtypes.includes(opt)
-                                                   ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                                                   : 'bg-white dark:bg-zinc-800 border-gray-200 dark:border-zinc-700 text-slate-500 hover:bg-gray-50 dark:hover:bg-zinc-700'
-                                               }`}
-                                           >
-                                               {opt}
-                                               {cardioSubtypes.includes(opt) && <Check size={14} />}
-                                           </button>
-                                       ))}
-                                   </div>
-                               </div>
-                           )}
-                       </div>
-                   </div>
-              </div>
-          </div>
-      </div>
+      <WorkoutCheckIn
+        selectedActivities={selectedActivities}
+        strengthSubtypes={strengthSubtypes}
+        cardioSubtypes={cardioSubtypes}
+        duration={duration}
+        toggleActivity={toggleActivity}
+        toggleSubtype={toggleSubtype}
+        setDuration={setDuration}
+        onSync={handleTrainingSync}
+        onOpen={handleOpenActivityPanel}
+      />
+    </div>
   );
 };
 

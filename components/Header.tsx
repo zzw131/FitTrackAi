@@ -99,67 +99,69 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-[60] flex items-center justify-between px-6 py-4 bg-white/70 dark:bg-black/70 backdrop-blur-xl border-b border-zinc-200/50 dark:border-white/5 transition-colors duration-300 h-20">
-        {/* Left: Branding */}
-        <div className="flex items-center z-10 min-w-max">
-          <div className="flex items-center space-x-2 cursor-pointer group" onClick={handleHomeClick}>
-            <Logo className="w-8 h-8 rounded-md text-zinc-900 dark:text-white shrink-0" />
-            <span className="font-semibold text-sm tracking-wide text-zinc-800 dark:text-gray-200 hidden md:block whitespace-nowrap">
-                Zzw Design
-            </span>
+      <header className="fixed top-0 left-0 right-0 z-[60] bg-white/70 dark:bg-black/70 backdrop-blur-xl border-b border-zinc-200/50 dark:border-white/5 transition-colors duration-300 h-20">
+        <div className="md:w-[92%] lg:w-[92%] xl:w-[61.1%] mx-auto h-full flex items-center justify-between px-6">
+          {/* Left: Branding */}
+          <div className="flex items-center z-10 min-w-max">
+            <div className="flex items-center space-x-2 cursor-pointer group" onClick={handleHomeClick}>
+              <Logo className="w-8 h-8 rounded-md text-zinc-900 dark:text-white shrink-0" />
+              <span className="font-semibold text-sm tracking-wide text-zinc-800 dark:text-gray-200 hidden md:block whitespace-nowrap">
+                  Zzw Design
+              </span>
+            </div>
           </div>
-        </div>
 
-        {/* Center: Title & Slogan */}
-        <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center w-full max-w-[60%] md:max-w-md pointer-events-none md:pointer-events-auto">
-          <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-white tracking-tight leading-none">
-            FitTrack AI
-          </h1>
-          <p className="text-[10px] md:text-xs text-slate-500 dark:text-zinc-400 font-medium tracking-wide mt-0.5 opacity-80">
-            为您记录您的自律生活
-          </p>
-        </div>
+          {/* Center: Title & Slogan */}
+          <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center w-full max-w-[60%] md:max-w-md pointer-events-none md:pointer-events-auto">
+            <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-white tracking-tight leading-none">
+              FitTrack AI
+            </h1>
+            <p className="text-[10px] md:text-xs text-slate-500 dark:text-zinc-400 font-medium tracking-wide mt-0.5 opacity-80">
+              为您记录您的自律生活
+            </p>
+          </div>
 
-        {/* Right: Desktop Actions */}
-        <div className="hidden md:flex items-center space-x-3 z-10 w-auto justify-end">
-          {/* Contact Me Button with Sweep Light Effect */}
-          <button
-            onClick={toggleContact}
-            className="group relative p-2.5 rounded-full bg-zinc-900 dark:bg-white border border-transparent hover:scale-105 active:scale-95 transition-all duration-300 flex items-center gap-2 px-5 shadow-lg shadow-zinc-500/20 dark:shadow-white/20 overflow-hidden"
-            title="联系我"
-          >
-             {/* Sweep Light Animation Layer */}
-            <div className="absolute top-0 -left-[100%] w-full h-full bg-gradient-to-r from-transparent via-white/50 dark:via-zinc-300/50 to-transparent skew-x-[-25deg] animate-[shine_3s_ease-in-out_infinite] pointer-events-none"></div>
+          {/* Right: Desktop Actions */}
+          <div className="hidden md:flex items-center space-x-3 z-10 w-auto justify-end">
+            {/* Contact Me Button with Sweep Light Effect */}
+            <button
+              onClick={toggleContact}
+              className="group relative p-2.5 rounded-full bg-zinc-900 dark:bg-white border border-transparent hover:scale-105 active:scale-95 transition-all duration-300 flex items-center gap-2 px-5 shadow-lg shadow-zinc-500/20 dark:shadow-white/20 overflow-hidden"
+              title="联系我"
+            >
+               {/* Sweep Light Animation Layer */}
+              <div className="absolute top-0 -left-[100%] w-full h-full bg-gradient-to-r from-transparent via-white/50 dark:via-zinc-300/50 to-transparent skew-x-[-25deg] animate-[shine_3s_ease-in-out_infinite] pointer-events-none"></div>
 
-            <User className="w-4 h-4 text-white dark:text-zinc-900 relative z-10" />
-            <span className="text-xs font-bold text-white dark:text-zinc-900 relative z-10 tracking-wide">
-              联系我
-            </span>
-          </button>
+              <User className="w-4 h-4 text-white dark:text-zinc-900 relative z-10" />
+              <span className="text-xs font-bold text-white dark:text-zinc-900 relative z-10 tracking-wide">
+                联系我
+              </span>
+            </button>
 
-          {/* Theme Toggle */}
-          <button
-            onClick={onToggleTheme}
-            className="group p-2.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all duration-300"
-            title={isDarkMode ? "切换到浅色模式" : "切换到深色模式"}
-            aria-label="Toggle theme"
-          >
-            {isDarkMode ? (
-              <Sun className="w-5 h-5 text-amber-500 fill-amber-500/20 group-hover:rotate-90 transition-transform duration-500" />
-            ) : (
-              <Moon className="w-5 h-5 text-indigo-500 fill-indigo-500/20 group-hover:-rotate-12 transition-transform duration-500" />
-            )}
-          </button>
-        </div>
+            {/* Theme Toggle */}
+            <button
+              onClick={onToggleTheme}
+              className="group p-2.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all duration-300"
+              title={isDarkMode ? "切换到浅色模式" : "切换到深色模式"}
+              aria-label="Toggle theme"
+            >
+              {isDarkMode ? (
+                <Sun className="w-5 h-5 text-amber-500 fill-amber-500/20 group-hover:rotate-90 transition-transform duration-500" />
+              ) : (
+                <Moon className="w-5 h-5 text-indigo-500 fill-indigo-500/20 group-hover:-rotate-12 transition-transform duration-500" />
+              )}
+            </button>
+          </div>
 
-        {/* Right: Mobile Hamburger Button */}
-        <div className="md:hidden z-10 flex items-center gap-2">
-          <button
-            onClick={toggleMenu}
-            className="p-2 text-zinc-800 dark:text-white border border-zinc-200 dark:border-zinc-800 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          {/* Right: Mobile Hamburger Button */}
+          <div className="md:hidden z-10 flex items-center gap-2">
+            <button
+              onClick={toggleMenu}
+              className="p-2 text-zinc-800 dark:text-white border border-zinc-200 dark:border-zinc-800 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </div>
         </div>
       </header>
 

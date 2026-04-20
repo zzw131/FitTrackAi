@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
     // 解决 index.css 404 和图表崩溃问题，适配所有子目录部署
     base: './', 
 
+    server: {
+      port: 3000, 
+      host: '0.0.0.0',
+    },
     plugins: [react()],
     define: {
       'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),

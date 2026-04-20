@@ -30,6 +30,7 @@ const getAuthCode = () => {
   return 'zzw0627';
 };
 
+// 🎯 核心修复点在这里
 const request = async (url: string, options: RequestInit = {}) => {
   try {
     const authCode = getAuthCode();
@@ -63,12 +64,22 @@ const request = async (url: string, options: RequestInit = {}) => {
     }
 
     const result = await response.json();
-    return result.success ? result.data : null;
+    
+    // 💡 修复逻辑：
+    // 如果 success 为 true，优先返回 result.data。
+    // 如果没有 data 字段（比如打卡同步接口），则返回整个 result 对象，确保前端不拿 null。
+    if (result.success) {
+      return result.data !== undefined ? result.data : result;
+    }
+    
+    return null;
   } catch (error) {
     console.error("❌ 请求失败:", error);
     return null;
   }
 };
+
+// --- 以下函数保持原样，无需变动 ---
 
 export const uploadAvatarFile = async (file: File) => {
   try {
@@ -107,10 +118,7 @@ export const getUserProfile = async () => {
     };
   }
   const data = await request('/login', { method: 'POST', body: JSON.stringify({}) });
-  if (data) {
-    return data;
-  }
-  return null;
+  return data; // 直接返回 data (可能是 profile 对象或 null)
 };
 
 export const updateUserProfile = async (profile: Partial<UserInfo>) => {
@@ -135,7 +143,6 @@ export const getFoodDetails = async (date?: string): Promise<FoodItem[]> => {
         { id: 'mock_1', name: '全麦面包 + 煎蛋', calories: 350, protein: 18, carbs: 45, fat: 12, fiber: 6, timestamp: Date.now() - 28800000 }
     ];
   }
-  // 统一 GET 请求也使用 recordDate 参数名
   const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/getFoods${query}`);
   return Array.isArray(data) ? data : [];
@@ -143,10 +150,7 @@ export const getFoodDetails = async (date?: string): Promise<FoodItem[]> => {
 
 export const addFoodDetail = async (item: FoodItem, selectedDate?: string) => {
   if (IS_MOCK_MODE) return { id: Date.now().toString() };
-  
-  // 💡 修复 1：彻底废弃 record_date，统一使用标准小驼峰 recordDate
   const finalDate = selectedDate || new Date().toISOString().split('T')[0];
-  
   return request('/addFood', {
     method: 'POST',
     body: JSON.stringify({
@@ -158,17 +162,13 @@ export const addFoodDetail = async (item: FoodItem, selectedDate?: string) => {
 
 export const syncDailySummary = async (userProfile: any, summary: any, override: any) => {
   if (IS_MOCK_MODE) return { success: true };
-  
-  // 💡 修复 2（致命元凶）：优先读取 Tracker 传来的 override.date，找不到才用今天，并统一赋值给 recordDate
   const finalDate = override?.date || summary?.date || new Date().toISOString().split('T')[0];
-  
   const syncData = { 
       ...userProfile, 
       ...summary, 
       ...override, 
-      recordDate: finalDate // 彻底抛弃下划线命名
+      recordDate: finalDate 
   };
-  
   return request('/syncSummary', { method: 'POST', body: JSON.stringify(syncData) });
 };
 
@@ -202,7 +202,6 @@ export const getDailySummary = async (date?: string) => {
       foodLog: []
     };
   }
-  // 统一 GET 请求也使用 recordDate 参数名
   const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/daily-summary${query}`);
   return data;
@@ -212,7 +211,7 @@ export const clearFoodDetails = async (date?: string) => {
   if (IS_MOCK_MODE) return [];
   return request('/clearFoodDetails', { 
     method: 'POST', 
-    body: JSON.stringify({ recordDate: date }) // 统一小驼峰
+    body: JSON.stringify({ recordDate: date }) 
   });
 };
 
@@ -223,7 +222,6 @@ export const deleteFoodDetail = async (id: string) => {
 
 export const getDailyRecords = async (date?: string) => {
   if (IS_MOCK_MODE) return [];
-  
   const query = date ? `?recordDate=${date}` : '';
   const data = await request(`/getRecords${query}`);
   if (Array.isArray(data)) {

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, Camera, Save, Scale, Ruler, User as UserIcon, Loader2, 
-  Calendar, Activity, ChevronDown, PenLine, Target, LogOut
+  Calendar, Activity, ChevronDown, PenLine, Target, LogOut,
+  Edit2, Check
 } from 'lucide-react';
 import { UserProfile, Gender, Goal } from '../types';
 import { uploadAvatarFile } from '../services/apiService';
@@ -27,6 +28,37 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 }) => {
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  
+  // 1. Username Inline Edit State (Scheme A)
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [tempName, setTempName] = useState(userProfile.username || '');
+
+  // 2. Handle Username Save (Scheme A + Max 5 Chars)
+  const handleSaveName = () => {
+      const trimmedName = tempName.trim();
+      if (trimmedName && trimmedName.length <= 5) {
+          // Merge modified username into userProfile
+          onUpdate({ ...userProfile, username: trimmedName });
+          setIsEditingName(false);
+      } else {
+          // Show basic alert or just block (max 5 char limit)
+          if(!trimmedName) alert("昵称不能为空");
+          else alert("昵称不能超过5个字");
+      }
+  };
+
+  // 3. FIX: Handle Avatar Change (Inject new logic)
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+              // Merge base64 avatar into userProfile
+              onUpdate({ ...userProfile, avatar: reader.result as string });
+          };
+          reader.readAsDataURL(file);
+      }
+  };
   
   // Editable Fields
   const [editWeight, setEditWeight] = useState<number>(0);
@@ -103,29 +135,41 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             
             {/* Avatar & Name Section */}
             <div className="flex flex-col items-center mb-10">
-                <div className="relative group cursor-pointer mb-6">
-                    <div className={`w-32 h-32 rounded-full border-[5px] border-white dark:border-[#2C2C2E] shadow-lg overflow-hidden bg-white ${isUploading ? 'opacity-50' : ''}`}>
-                        <img src={currentAvatar} alt="Avatar" className="w-full h-full object-cover" />
-                    </div>
-                    
-                    {!isGuest && (
-                        <button 
-                            onClick={() => fileInputRef.current?.click()}
-                            className="absolute bottom-0 right-0 bg-slate-800 dark:bg-white text-white dark:text-black p-3 rounded-full shadow-lg border-2 border-white dark:border-[#2C2C2E] active:scale-95 transition-transform"
-                        >
-                            {isUploading ? <Loader2 size={16} className="animate-spin"/> : <Camera size={16} />}
-                        </button>
-                    )}
-                    <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} disabled={isUploading} />
+                {/* Refactored Avatar Block */}
+                <div className="relative h-32 w-32 rounded-full group mb-6">
+                    <img src={userProfile.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=User"} className="w-full h-full rounded-full object-cover bg-zinc-100 border-[5px] border-white dark:border-[#2C2C2E] shadow-lg" />
+                    {/* Hidden File Input */}
+                    <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleAvatarChange} />
+                    {/* Camera Overlay */}
+                    <button onClick={() => fileInputRef.current?.click()} className="absolute inset-0 bg-slate-900/60 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Camera size={24} />
+                    </button>
                 </div>
 
                 <div className="relative flex items-center justify-center w-full">
-                    <input 
-                        type="text" 
-                        value={editUsername} 
-                        onChange={e => setEditUsername(e.target.value)}
-                        className="bg-transparent text-center text-3xl font-bold text-slate-900 dark:text-white outline-none w-full border-none focus:ring-0 p-0"
-                    />
+                    {isEditingName ? (
+                        <div className="flex items-center gap-2">
+                            <input 
+                                type="text" 
+                                value={tempName} 
+                                onChange={e => setTempName(e.target.value)}
+                                maxLength={5}
+                                className="bg-white dark:bg-zinc-800 text-center text-xl font-bold text-slate-900 dark:text-white outline-none border border-slate-200 dark:border-zinc-700 rounded-lg px-2 py-1"
+                                autoFocus
+                            />
+                            <button onClick={handleSaveName} className="p-1 text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-full">
+                                <Check size={20} />
+                            </button>
+                            <button onClick={() => setIsEditingName(false)} className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-full">
+                                <X size={20} />
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="flex items-center gap-2 group cursor-pointer" onClick={() => setIsEditingName(true)}>
+                            <h2 className="text-3xl font-bold text-slate-900 dark:text-white">{userProfile.username || '新用户'}</h2>
+                            <Edit2 size={18} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        </div>
+                    )}
                 </div>
                 <div className="text-sm font-medium text-slate-400 dark:text-zinc-500 mt-2">FitTrack 专属会员</div>
             </div>
